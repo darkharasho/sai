@@ -166,6 +166,20 @@ describe('readOAuthToken (via usage:fetch handler)', () => {
     expect(result).toEqual({ data: 'ok' });
   });
 
+  it('sends the OAuth token as a bearer credential, not x-api-key', async () => {
+    mockFs.readFileSync.mockReturnValue(makeCredentialsJson('tok-123'));
+    makeSyncFakeRequest(200, JSON.stringify({}));
+
+    const { registerUsageHandlers } = await loadService();
+    registerUsageHandlers(createMockBrowserWindow() as never);
+    await mockIpcMain._invoke('usage:fetch');
+
+    const opts = mockHttps.request.mock.calls[0][0] as { headers: Record<string, string> };
+    expect(opts.headers.Authorization).toBe('Bearer tok-123');
+    expect(opts.headers['anthropic-beta']).toBe('oauth-2025-04-20');
+    expect(opts.headers['x-api-key']).toBeUndefined();
+  });
+
   it('caches token after first read — readFileSync called once for multiple fetches', async () => {
     mockFs.readFileSync.mockReturnValue(makeCredentialsJson('tok-abc'));
     makeSyncFakeRequest(200, JSON.stringify({}));

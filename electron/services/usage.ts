@@ -39,7 +39,9 @@ function fetchUsage(token: string): Promise<Record<string, unknown> | null> {
       hostname: url.hostname,
       path: url.pathname,
       method: 'GET',
-      headers: { 'x-api-key': token },
+      // The OAuth access token is a bearer credential. Sent as x-api-key the
+      // endpoint answers 429 every time, so the poll never got any data.
+      headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' },
     }, (res) => {
       let body = '';
       res.on('data', (chunk: Buffer) => { body += chunk.toString(); });
