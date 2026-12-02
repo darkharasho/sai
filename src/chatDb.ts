@@ -1,6 +1,7 @@
 import type { ChatSession, ChatMessage } from './types';
 import { extractModelResult } from './model3d/modelResult';
 import { externalizeMessageImages, type StoreImageFn } from './lib/externalizeImages';
+import { syncTitleToLog } from './lib/chat/syncTitleToLog';
 
 const DB_NAME = 'sai-chat';
 const DB_VERSION = 2;
@@ -159,7 +160,7 @@ export async function dbPatchSessionMeta(
       store.put({ ...existing, ...patch, projectPath });
     };
     getReq.onerror = () => reject(getReq.error);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => { if (patch.title !== undefined) syncTitleToLog(sessionId, patch.title); resolve(); };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -198,7 +199,7 @@ export async function dbSaveSession(
       writeMerged(session.messages);
     }
 
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => { syncTitleToLog(session.id, session.title); resolve(); };
     tx.onerror = () => reject(tx.error);
   });
 }
