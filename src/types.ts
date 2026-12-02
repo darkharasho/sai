@@ -474,6 +474,8 @@ export interface SaiChatLogApi {
 declare global {
   interface SaiBridge extends Record<string, any> {
     chatlog?: SaiChatLogApi;
+    /** Chat ids whose backend session is still running in this project (chats panel "Active"). */
+    chatsLiveIds?: (projectPath: string) => Promise<string[]>;
     /** Developer diagnostics (maintainer account only) — see electron/services/devlog.ts. */
     devlog?: (event: string, data?: Record<string, unknown>) => void;
     devlogInfo?: () => Promise<{ enabled: boolean; path: string | null }>;

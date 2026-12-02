@@ -16,6 +16,7 @@ function s(id: string, over: Partial<ChatSession> = {}): ChatSession {
 
 function build(sessions: ChatSession[], opts: {
   streaming?: string[]; awaiting?: string[]; question?: string[]; live?: Record<string, ChatLiveInfo>;
+  active?: string[];
 } = {}) {
   return buildPanelSections({
     sessions,
@@ -24,10 +25,30 @@ function build(sessions: ChatSession[], opts: {
     question: new Set(opts.question ?? []),
     live: new Map(Object.entries(opts.live ?? {})),
     now: NOW,
+    activeIds: opts.active ? new Set(opts.active) : undefined,
   });
 }
 
 describe('buildPanelSections', () => {
+  it('puts the open chat in Active, ahead of pinned/older', () => {
+    const r = build([s('a', { pinned: true }), s('b'), s('old', { updatedAt: NOW - 30 * D })], { active: ['a'] });
+    expect(r.active.map(x => x.id)).toEqual(['a']);
+    expect(r.pinned).toEqual([]);
+    expect(build([s('old', { updatedAt: NOW - 30 * D })], { active: ['old'] }).active.map(x => x.id)).toEqual(['old']);
+  });
+
+  it('lists every running chat in Active, keeping recency order', () => {
+    const r = build([s('x', { updatedAt: NOW - 1000 }), s('y'), s('z', { updatedAt: NOW - 500 })], { active: ['x', 'z'] });
+    expect(r.active.map(x => x.id).sort()).toEqual(['x', 'z']);
+    expect(r.recent.map(x => x.id)).toEqual(['y']);
+  });
+
+  it('keeps the open chat in In progress while it is live', () => {
+    const r = build([s('a')], { active: ['a'], streaming: ['a'] });
+    expect(r.inProgress.map(i => i.session.id)).toEqual(['a']);
+    expect(r.active).toEqual([]);
+  });
+
   it('inProgress dedupes and prioritises', () => {
     const r = build([s('c'), s('d'), s('a'), s('b'), s('e')], {
       streaming: ['a', 'c', 'd'], awaiting: ['a'], question: ['b'],

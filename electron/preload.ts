@@ -332,6 +332,7 @@ contextBridge.exposeInMainWorld('sai', {
   devlog: (event: string, data?: Record<string, unknown>) => ipcRenderer.send('devlog:write', event, data),
   devlogInfo: (): Promise<{ enabled: boolean; path: string | null }> => ipcRenderer.invoke('devlog:info'),
   workspaceGetAll: () => ipcRenderer.invoke('workspace:getAll'),
+  chatsLiveIds: (projectPath: string): Promise<string[]> => ipcRenderer.invoke('chats:liveIds', projectPath),
   workspaceClose: (projectPath: string) => ipcRenderer.invoke('workspace:close', projectPath),
   workspaceSuspend: (projectPath: string) => ipcRenderer.invoke('workspace:suspend', projectPath),
   onWorkspaceSuspended: (callback: (projectPath: string) => void) => {

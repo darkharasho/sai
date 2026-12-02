@@ -219,6 +219,20 @@ function liveScopesOf(provider: string): Array<{ projectPath: string; scope: str
   }
 }
 
+/** Chat ids in `projectPath` whose backend session is still running (any
+ *  provider) — the chats panel's "Active" section. Suspended or never-started
+ *  chats aren't listed. */
+ipcMain.handle('chats:liveIds', (_e, projectPath: unknown): string[] => {
+  if (typeof projectPath !== 'string' || !projectPath) return [];
+  const out = new Set<string>();
+  for (const provider of ['claude', 'codex', 'gemini', 'kimi']) {
+    try {
+      for (const id of liveChatIds(liveScopesOf(provider), projectPath, (p) => chatLog?.legacyChatFor(p) ?? null)) out.add(id);
+    } catch { /* a provider that can't report just contributes nothing */ }
+  }
+  return [...out];
+});
+
 function initChatLog(): void {
   if (chatLog || chatLogUnavailable) return;
   const dir = process.env.SAI_CHATLOG_DIR || path.join(app.getPath('userData'), 'chatlog');

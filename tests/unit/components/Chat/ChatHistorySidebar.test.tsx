@@ -210,6 +210,31 @@ describe('ChatHistorySidebar', () => {
     expect(screen.queryByTestId('sidebar-status-e-suspended')).not.toBeInTheDocument();
   });
 
+  it('shows running chats green under Active, and leaves suspended ones out', () => {
+    const live = makeSession({ id: 'live', title: 'Live one' });
+    const idle = makeSession({ id: 'idle', title: 'Idle one' });
+    const slept = makeSession({ id: 'slept', title: 'Slept one' });
+    const { container } = render(<ChatHistorySidebar
+      {...defaultProps}
+      sessions={[live, idle, slept]}
+      liveChatIds={new Set(['live', 'slept'])}
+      suspendedSessionIds={new Set(['slept'])}
+    />);
+    expect(screen.getByTestId('sidebar-status-live-alive')).toBeInTheDocument();
+    expect(screen.getByTestId('sidebar-status-slept-suspended')).toBeInTheDocument();
+    const labels = [...container.querySelectorAll('.chat-history-group-label')];
+    const activeLabel = labels.find(l => l.textContent === 'Active');
+    expect(activeLabel).toBeTruthy();
+    const after = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const nextLabel = labels[labels.indexOf(activeLabel!) + 1];
+    const liveRow = screen.getByText('Live one');
+    expect(after(activeLabel!, liveRow)).toBe(true);
+    expect(nextLabel && after(liveRow, nextLabel)).toBe(true);
+    // Not running → below the Active section.
+    expect(after(nextLabel!, screen.getByText('Idle one'))).toBe(true);
+    expect(after(nextLabel!, screen.getByText('Slept one'))).toBe(true);
+  });
+
   const baseProps = defaultProps;
 
   it('marks a non-active session as unread when updatedAt > lastViewedAt', () => {

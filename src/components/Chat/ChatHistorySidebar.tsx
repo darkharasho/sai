@@ -35,6 +35,9 @@ interface ChatHistorySidebarProps {
   /** Sessions currently in a scheduled-wakeup wait (waiting to resume).
    *  Takes precedence over suspendedSessionIds when both are present. */
   waitingSessionIds?: Set<string>;
+  /** Chats whose backend session is still running (not suspended). They show
+   *  the green dot and sit in the "Active" section with the open chat. */
+  liveChatIds?: Set<string>;
   /** What each live chat is doing (turn start, latest step, question text), by session id. */
   live?: Map<string, ChatLiveInfo>;
   /** Pending tool approvals, by session id. */
@@ -44,6 +47,7 @@ interface ChatHistorySidebarProps {
 }
 
 const EMPTY_LIVE = new Map<string, ChatLiveInfo>();
+const EMPTY_IDS = new Set<string>();
 const EMPTY_APPROVALS = new Map<string, PendingApproval>();
 const EMPTY_RESUME = new Map<string, number>();
 
@@ -100,6 +104,7 @@ export default function ChatHistorySidebar({
   errorSessionIds = new Set<string>(),
   suspendedSessionIds = new Set<string>(),
   waitingSessionIds = new Set<string>(),
+  liveChatIds = EMPTY_IDS,
   live = EMPTY_LIVE,
   approvals = EMPTY_APPROVALS,
   waitResumeAt = EMPTY_RESUME,
@@ -182,6 +187,14 @@ export default function ChatHistorySidebar({
   // Keyed by the approval (toolUseId), so a chat's next approval starts fresh.
   const [approvingKey, setApprovingKey] = useState<string | null>(null);
 
+  // Green dot ⇔ Active section: running sessions plus the open chat.
+  const activeIds = useMemo(() => {
+    const ids = new Set(liveChatIds);
+    for (const id of suspendedSessionIds) ids.delete(id);
+    if (activeSessionId) ids.add(activeSessionId);
+    return ids;
+  }, [liveChatIds, suspendedSessionIds, activeSessionId]);
+
   const sections = useMemo(() => buildPanelSections({
     sessions: providerSessions,
     streaming: streamingSessionIds,
@@ -189,7 +202,8 @@ export default function ChatHistorySidebar({
     question: questionSessionIds,
     live,
     now,
-  }), [providerSessions, streamingSessionIds, awaitingSessionIds, questionSessionIds, live, now]);
+    activeIds,
+  }), [providerSessions, streamingSessionIds, awaitingSessionIds, questionSessionIds, live, now, activeIds]);
 
   // Elapsed "Working · 2m" ticks every second while anything is live; the
   // relative times in Recent only need a slow refresh.
@@ -301,6 +315,7 @@ export default function ChatHistorySidebar({
     const isSuspended = suspendedSessionIds.has(session.id);
     const isWaiting = waitingSessionIds.has(session.id);
     const isActive = session.id === activeSessionId;
+    const isLive = liveChatIds.has(session.id);
     const isUnread = !isActive && session.updatedAt > (session.lastViewedAt ?? session.updatedAt);
     // Priority: blocked-on-you states first, then live activity, then passive markers.
     const state = isAwaiting ? 'approval'
@@ -310,7 +325,7 @@ export default function ChatHistorySidebar({
       : isWaiting ? 'waiting'
       : isUnread ? 'done'
       : isSuspended ? 'suspended'
-      : isActive ? 'alive'
+      : isActive || isLive ? 'alive'
       : 'inactive';
     const title = isAwaiting ? 'Approval needed'
       : isQuestion ? 'Waiting for your answer'
@@ -483,6 +498,12 @@ export default function ChatHistorySidebar({
                     <div className="chat-live-list">
                       {sections.inProgress.map(renderLiveCard)}
                     </div>
+                  </>
+                )}
+                {sections.active.length > 0 && (
+                  <>
+                    <div className="chat-history-group-label">Active</div>
+                    {sections.active.map(s => renderRow(s))}
                   </>
                 )}
                 {sections.pinned.length > 0 && (

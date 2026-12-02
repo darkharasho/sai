@@ -3685,6 +3685,26 @@ export default function App() {
     return ids;
   }, [suspendedScopes, activeProjectPath]);
 
+  // Chats whose backend session is still running (not suspended, not yet
+  // started since launch) — the chats panel's "Active" section. Backend truth,
+  // polled while the panel is open and re-read when a scope starts/suspends.
+  const [liveChatIdList, setLiveChatIdList] = useState<string[]>([]);
+  useEffect(() => {
+    const fetchLive = (window as any).sai?.chatsLiveIds as ((p: string) => Promise<string[]>) | undefined;
+    if (!activeProjectPath || sidebarOpen !== 'chats' || !fetchLive) return;
+    let cancelled = false;
+    const poll = () => {
+      fetchLive(activeProjectPath).then(ids => {
+        if (cancelled || !Array.isArray(ids)) return;
+        setLiveChatIdList(prev => prev.length === ids.length && ids.every(x => prev.includes(x)) ? prev : ids);
+      }).catch(() => {});
+    };
+    poll();
+    const id = setInterval(poll, 5000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [activeProjectPath, sidebarOpen, streamingScopes, suspendedScopes]);
+  const liveChatIds = useMemo(() => new Set(liveChatIdList), [liveChatIdList]);
+
   // ⟳ follow-ups (turn ended, watcher alive) count as waits for status dots.
   const followUpWaitKeys = useMemo(() => followUpWaitScopes(followUpScopes), [followUpScopes]);
 
@@ -4210,6 +4230,7 @@ export default function App() {
                 errorSessionIds={errorSessionIds}
                 suspendedSessionIds={suspendedSessionIds}
                 waitingSessionIds={waitingSessionIds}
+                liveChatIds={liveChatIds}
                 live={liveSessionInfo}
                 approvals={approvalsForProject}
                 waitResumeAt={waitResumeAt}

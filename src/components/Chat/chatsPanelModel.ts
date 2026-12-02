@@ -2,7 +2,8 @@ import type { ChatSession } from '../../types';
 
 /**
  * Pure layout for the chats panel: which chats sit in "In progress" (working
- * or waiting on you), which are pinned, which are recent by last use, and
+ * or waiting on you), which are "Active" (running backend sessions plus the
+ * open chat, when not in progress — the green status), which are pinned, which are recent by last use, and
  * which fold into "Older".
  */
 
@@ -22,6 +23,9 @@ export interface PanelInput {
   question: Set<string>;
   live: Map<string, ChatLiveInfo>;
   now: number;
+  /** Chats with a running backend session, plus the open chat (the green dot).
+   *  They get their own "Active" section unless they're in progress. */
+  activeIds?: ReadonlySet<string>;
 }
 
 export interface InProgressItem {
@@ -33,6 +37,7 @@ export interface InProgressItem {
 
 export interface PanelSections {
   inProgress: InProgressItem[];
+  active: ChatSession[];
   pinned: ChatSession[];
   recent: ChatSession[];
   older: ChatSession[];
@@ -48,8 +53,9 @@ export function lastUsed(s: ChatSession): number {
 
 const STATE_RANK: Record<LiveState, number> = { approval: 0, question: 1, working: 2 };
 
-export function buildPanelSections({ sessions, streaming, awaiting, question, live, now }: PanelInput): PanelSections {
+export function buildPanelSections({ sessions, streaming, awaiting, question, live, now, activeIds }: PanelInput): PanelSections {
   const inProgress: InProgressItem[] = [];
+  const active: ChatSession[] = [];
   const pinned: ChatSession[] = [];
   const recent: ChatSession[] = [];
   const older: ChatSession[] = [];
@@ -69,6 +75,8 @@ export function buildPanelSections({ sessions, streaming, awaiting, question, li
           : state === 'working' ? info?.activity ?? null
           : null,
       });
+    } else if (activeIds?.has(session.id)) {
+      active.push(session);
     } else if (session.pinned) {
       pinned.push(session);
     } else if (now - lastUsed(session) > OLDER_AFTER) {
@@ -85,7 +93,7 @@ export function buildPanelSections({ sessions, streaming, awaiting, question, li
   pinned.sort(byUse);
   recent.sort(byUse);
   older.sort(byUse);
-  return { inProgress, pinned, recent, older };
+  return { inProgress, active, pinned, recent, older };
 }
 
 export function formatElapsed(ms: number): string {
