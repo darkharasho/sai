@@ -6,7 +6,8 @@ import { formatSessionDate, formatSessionTime, exportSessionAsMarkdown } from '.
 import { dbDeleteSession, dbPatchSessionMeta } from '../../chatDb';
 import { readChatMessages } from '../../lib/chat/readChat';
 import ChatHistoryContextMenu from './ChatHistoryContextMenu';
-import type { ChatSession, AIProvider } from '../../types';
+import type { ChatSession, AIProvider, PendingApproval } from '../../types';
+import type { ChatLiveInfo } from './chatsPanelModel';
 import { inferSessionProvider } from '../../lib/sessionProvider';
 
 interface ChatHistorySidebarProps {
@@ -30,6 +31,12 @@ interface ChatHistorySidebarProps {
   /** Sessions currently in a scheduled-wakeup wait (waiting to resume).
    *  Takes precedence over suspendedSessionIds when both are present. */
   waitingSessionIds?: Set<string>;
+  /** What each live chat is doing (turn start, latest step, question text), by session id. */
+  live?: Map<string, ChatLiveInfo>;
+  /** Pending tool approvals, by session id. */
+  approvals?: Map<string, PendingApproval>;
+  /** When a scheduled wakeup resumes (epoch ms), by session id. */
+  waitResumeAt?: Map<string, number>;
 }
 
 function formatRelativeTime(timestamp: number): string {
