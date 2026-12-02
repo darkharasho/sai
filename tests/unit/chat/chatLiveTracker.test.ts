@@ -12,6 +12,16 @@ describe('applyLiveEvent', () => {
     expect(m.get('/p:s1')?.startedAt).toBe(1000);
   });
 
+  it('a new turn starts with a clean activity line and question', () => {
+    // Late tool step after the previous turn's entry was dropped.
+    let m = applyLiveEvent(empty(), {
+      type: 'assistant', projectPath: '/p', scope: 's1',
+      message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'old' } }] },
+    }, 1);
+    m = applyLiveEvent(m, { type: 'streaming_start', projectPath: '/p', scope: 's1' }, 50);
+    expect(m.get('/p:s1')).toEqual({ startedAt: 50, activity: null, question: null });
+  });
+
   it('scope defaults to chat', () => {
     const m = applyLiveEvent(empty(), { type: 'streaming_start', projectPath: '/p' }, 5);
     expect(m.has('/p:chat')).toBe(true);

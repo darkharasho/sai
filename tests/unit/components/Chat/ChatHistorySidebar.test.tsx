@@ -378,6 +378,29 @@ describe('ChatHistorySidebar', () => {
       }
     });
 
+    it('a later approval on the same chat gets a working Allow after one succeeded', async () => {
+      const command = vi.fn().mockResolvedValue({ ok: true });
+      const prev = (window as any).sai;
+      (window as any).sai = { ...prev, chatlog: { command } };
+      try {
+        const s = makeSession({ id: 'a3' });
+        const mkA = (id: string) => new Map([['a3', { toolName: 'Bash', toolUseId: id, command: 'x', description: '', input: {} } as any]]);
+        const { rerender } = render(<ChatHistorySidebar {...defaultProps} sessions={[s]} awaitingSessionIds={new Set(['a3'])} approvals={mkA('t1')} />);
+        await act(async () => { fireEvent.click(screen.getByText('Allow')); });
+        rerender(<ChatHistorySidebar {...defaultProps} sessions={[s]} awaitingSessionIds={new Set()} approvals={new Map()} />);
+        rerender(<ChatHistorySidebar {...defaultProps} sessions={[s]} awaitingSessionIds={new Set(['a3'])} approvals={mkA('t2')} />);
+        expect((screen.getByText('Allow') as HTMLButtonElement).disabled).toBe(false);
+      } finally {
+        (window as any).sai = prev;
+      }
+    });
+
+    it('a question card with no text says it is waiting for your answer', () => {
+      const s = makeSession({ id: 'q2' });
+      render(<ChatHistorySidebar {...defaultProps} sessions={[s]} questionSessionIds={new Set(['q2'])} />);
+      expect(screen.getByText('Waiting for your answer')).toBeInTheDocument();
+    });
+
     it('codex approval shows Open only', () => {
       const s = makeSession({ id: 'c1' });
       render(<ChatHistorySidebar {...defaultProps} sessions={[s]} awaitingSessionIds={new Set(['c1'])}

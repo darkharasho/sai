@@ -25,7 +25,11 @@ export function applyLiveEvent(prev: Map<string, ChatLiveInfo>, msg: any, now: n
   switch (msg.type) {
     case 'streaming_start': {
       if (prev.get(key)?.startedAt !== undefined) return prev;
-      return patch(prev, key, { startedAt: now });
+      // A fresh turn: drop any tool step or question that leaked in after the
+      // previous turn's entry was cleared.
+      const next = new Map(prev);
+      next.set(key, { startedAt: now, activity: null, question: null });
+      return next;
     }
     case 'assistant': {
       const content = msg.message?.content;

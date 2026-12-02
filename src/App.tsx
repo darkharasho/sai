@@ -49,6 +49,7 @@ import { IncludedProjectsControl } from './components/MetaWorkspace/IncludedProj
 import ChatHistorySidebar from './components/Chat/ChatHistorySidebar';
 import type { ChatLiveInfo } from './components/Chat/chatsPanelModel';
 import { applyLiveEvent, dropLive, liveInfoForProject } from './lib/chat/chatLiveTracker';
+import { approvalFromMessage } from './lib/chat/approvalFromMessage';
 import PluginsSidebar from './components/Plugins/PluginsSidebar';
 import McpSidebar from './components/MCP/McpSidebar';
 import { handleRenderToolRequest } from './render/handleRenderToolRequest';
@@ -2149,13 +2150,7 @@ export default function App() {
         setApprovalSessions(prev => {
           const next = new Map(prev);
           const inner = new Map(next.get(msg.projectPath) ?? new Map<string, PendingApproval>());
-          inner.set(scopeForApproval, {
-            toolName: msg.toolName,
-            toolUseId: msg.toolUseId,
-            command: msg.command,
-            description: msg.description,
-            input: msg.input,
-          });
+          inner.set(scopeForApproval, approvalFromMessage(msg));
           next.set(msg.projectPath, inner);
           return next;
         });

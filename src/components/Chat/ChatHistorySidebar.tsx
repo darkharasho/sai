@@ -179,7 +179,8 @@ export default function ChatHistorySidebar({
   const isSearching = debouncedQuery.trim().length > 0;
   const [now, setNow] = useState(() => Date.now());
   const [olderOpen, setOlderOpen] = useState(false);
-  const [approvingId, setApprovingId] = useState<string | null>(null);
+  // Keyed by the approval (toolUseId), so a chat's next approval starts fresh.
+  const [approvingKey, setApprovingKey] = useState<string | null>(null);
 
   const sections = useMemo(() => buildPanelSections({
     sessions: providerSessions,
@@ -200,11 +201,12 @@ export default function ChatHistorySidebar({
 
   const handleAllow = async (e: React.MouseEvent, sessionId: string, approval: PendingApproval) => {
     e.stopPropagation();
-    setApprovingId(sessionId);
-    const ok = await approveFromSidebar(sessionId, approval);
-    // On success the approval clears upstream and the card moves on; on
-    // failure the button comes back so it can be retried (or opened).
-    if (!ok) setApprovingId(cur => (cur === sessionId ? null : cur));
+    const key = approval.toolUseId;
+    setApprovingKey(key);
+    await approveFromSidebar(sessionId, approval);
+    // Success clears the approval upstream and the card moves on; on failure
+    // the button comes back so it can be retried (or the chat opened).
+    setApprovingKey(cur => (cur === key ? null : cur));
   };
 
   // Get a search snippet for the session when searching
@@ -348,6 +350,7 @@ export default function ChatHistorySidebar({
     const approval = state === 'approval' ? approvals.get(session.id) : undefined;
     const detail = state === 'approval'
       ? (approval ? (approval.command || approval.description || approval.toolName) : null)
+      : state === 'question' ? (item.detail ?? 'Waiting for your answer')
       : item.detail;
     const label = state === 'approval' ? 'Needs approval'
       : state === 'question' ? 'Asked you'
@@ -374,7 +377,7 @@ export default function ChatHistorySidebar({
                 {approval && canApproveFromSidebar(approval) && (
                   <button
                     className="chat-live-btn chat-live-allow"
-                    disabled={approvingId === session.id}
+                    disabled={approvingKey === approval.toolUseId}
                     onClick={e => handleAllow(e, session.id, approval)}
                   >Allow</button>
                 )}
