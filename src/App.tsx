@@ -47,6 +47,9 @@ import ApprovalBanner from './components/ApprovalBanner';
 import { MessageSquare, TerminalSquare, Code2, ChevronRight, MessageCirclePlus } from 'lucide-react';
 import { IncludedProjectsControl } from './components/MetaWorkspace/IncludedProjectsControl';
 import ChatHistorySidebar from './components/Chat/ChatHistorySidebar';
+import type { ChatLiveInfo } from './components/Chat/chatsPanelModel';
+import { applyLiveEvent, dropLive, liveInfoForProject } from './lib/chat/chatLiveTracker';
+import { approvalFromMessage } from './lib/chat/approvalFromMessage';
 import PluginsSidebar from './components/Plugins/PluginsSidebar';
 import McpSidebar from './components/MCP/McpSidebar';
 import { handleRenderToolRequest } from './render/handleRenderToolRequest';
@@ -379,6 +382,8 @@ export default function App() {
   const [streamingScopes, setStreamingScopes] = useState<Set<string>>(new Set());
   const streamingScopesRef = useRef<Set<string>>(new Set());
   streamingScopesRef.current = streamingScopes;
+  // Chats panel: per-scope turn start, latest tool step, and question text.
+  const [liveScopes, setLiveScopes] = useState<Map<string, ChatLiveInfo>>(new Map());
   const [waitingScopes, setWaitingScopes] = useState<Map<string, { wait: WaitMeta; startedAtMs: number }>>(new Map());
   // Mirror for handlers that must read the live map without re-subscribing
   // (grace sweep, session-delete cleanup).
@@ -2009,6 +2014,7 @@ export default function App() {
   useEffect(() => {
     const cleanup = window.sai.claudeOnMessage((msg: any) => {
       if (!msg.projectPath) return;
+      setLiveScopes(prev => applyLiveEvent(prev, msg, Date.now()));
       // Hot-reload open files the AI edits: note each edit tool_use, then when its
       // tool_result reports success, re-sync open files by mtime. We don't match the AI's
       // reported path against open files — they can differ (symlinked home, normalization);
@@ -2144,13 +2150,7 @@ export default function App() {
         setApprovalSessions(prev => {
           const next = new Map(prev);
           const inner = new Map(next.get(msg.projectPath) ?? new Map<string, PendingApproval>());
-          inner.set(scopeForApproval, {
-            toolName: msg.toolName,
-            toolUseId: msg.toolUseId,
-            command: msg.command,
-            description: msg.description,
-            input: msg.input,
-          });
+          inner.set(scopeForApproval, approvalFromMessage(msg));
           next.set(msg.projectPath, inner);
           return next;
         });
@@ -2261,6 +2261,7 @@ export default function App() {
             if (!prev.has(scopeKey)) return prev;
             const next = new Set(prev); next.delete(scopeKey); return next;
           });
+          setLiveScopes(prev => dropLive(prev, [scopeKey]));
           if ((msg.scope || 'chat') === 'chat') {
             chatStreamingSessionRef.current.delete(msg.projectPath);
             setChatStreamingWorkspaces(prev => {
@@ -2325,6 +2326,7 @@ export default function App() {
           next.delete(scopeKey);
           return next;
         });
+        setLiveScopes(prev => dropLive(prev, [scopeKey]));
         // Release this scope's busy slot — once per turn, not once per message.
         // `result` and `done` arrive as a pair for the same turn; only the first
         // (which still finds the scope counted) decrements. A turn-end with a
@@ -3079,6 +3081,7 @@ export default function App() {
         for (const k of removedKeys) next.delete(k);
         return next;
       });
+      setLiveScopes(prev => dropLive(prev, removedKeys));
       for (const k of removedKeys) {
         wsTurnSeqRef.current.delete(k);
         releaseBusySlot(wsPath, k);
@@ -3685,6 +3688,27 @@ export default function App() {
   // ⟳ follow-ups (turn ended, watcher alive) count as waits for status dots.
   const followUpWaitKeys = useMemo(() => followUpWaitScopes(followUpScopes), [followUpScopes]);
 
+  const liveSessionInfo = useMemo(
+    () => activeProjectPath ? liveInfoForProject(liveScopes, activeProjectPath) : new Map<string, ChatLiveInfo>(),
+    [liveScopes, activeProjectPath],
+  );
+  const approvalsForProject = useMemo(
+    () => (activeProjectPath && approvalSessions.get(activeProjectPath)) || new Map<string, PendingApproval>(),
+    [approvalSessions, activeProjectPath],
+  );
+  // Scheduled wakeups with a known delay → when they resume (chats panel).
+  const waitResumeAt = useMemo(() => {
+    const out = new Map<string, number>();
+    if (!activeProjectPath) return out;
+    const prefix = `${activeProjectPath}:`;
+    for (const [k, v] of waitingScopes) {
+      if (k.startsWith(prefix) && v.wait.kind === 'scheduled' && v.wait.resumeInSeconds != null) {
+        out.set(k.slice(prefix.length), v.startedAtMs + v.wait.resumeInSeconds * 1000);
+      }
+    }
+    return out;
+  }, [waitingScopes, activeProjectPath]);
+
   const waitingSessionIds = useMemo(() => {
     if (!activeProjectPath) return new Set<string>();
     const prefix = `${activeProjectPath}:`;
@@ -4186,6 +4210,9 @@ export default function App() {
                 errorSessionIds={errorSessionIds}
                 suspendedSessionIds={suspendedSessionIds}
                 waitingSessionIds={waitingSessionIds}
+                live={liveSessionInfo}
+                approvals={approvalsForProject}
+                waitResumeAt={waitResumeAt}
               />
             </motion.div>
           )}

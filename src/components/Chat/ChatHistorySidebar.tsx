@@ -2,11 +2,16 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Search, X, Plus, Pin } from 'lucide-react';
 import { WorkspaceSquircle, StatusSlot } from '../shared/WorkspaceSquircle';
 import SaiLogo from '../SaiLogo';
-import { formatSessionDate, formatSessionTime, exportSessionAsMarkdown } from '../../sessions';
+import { exportSessionAsMarkdown } from '../../sessions';
 import { dbDeleteSession, dbPatchSessionMeta } from '../../chatDb';
 import { readChatMessages } from '../../lib/chat/readChat';
 import ChatHistoryContextMenu from './ChatHistoryContextMenu';
-import type { ChatSession, AIProvider } from '../../types';
+import type { ChatSession, AIProvider, PendingApproval } from '../../types';
+import {
+  buildPanelSections, lastUsed, formatElapsed, formatLastUsed, fromTag,
+  type ChatLiveInfo, type InProgressItem, type LiveState,
+} from './chatsPanelModel';
+import { approveFromSidebar, canApproveFromSidebar } from '../../lib/chat/approveFromSidebar';
 import { inferSessionProvider } from '../../lib/sessionProvider';
 
 interface ChatHistorySidebarProps {
@@ -30,27 +35,28 @@ interface ChatHistorySidebarProps {
   /** Sessions currently in a scheduled-wakeup wait (waiting to resume).
    *  Takes precedence over suspendedSessionIds when both are present. */
   waitingSessionIds?: Set<string>;
+  /** What each live chat is doing (turn start, latest step, question text), by session id. */
+  live?: Map<string, ChatLiveInfo>;
+  /** Pending tool approvals, by session id. */
+  approvals?: Map<string, PendingApproval>;
+  /** When a scheduled wakeup resumes (epoch ms), by session id. */
+  waitResumeAt?: Map<string, number>;
 }
 
-function formatRelativeTime(timestamp: number): string {
-  const diff = Date.now() - timestamp;
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return formatSessionTime(timestamp);
-}
+const EMPTY_LIVE = new Map<string, ChatLiveInfo>();
+const EMPTY_APPROVALS = new Map<string, PendingApproval>();
+const EMPTY_RESUME = new Map<string, number>();
 
-function getSessionPreview(session: ChatSession): string {
-  const messages = session.messages;
-  if (messages && messages.length > 0) {
-    const firstUser = messages.find(m => m.role === 'user' && m.content.trim());
-    if (firstUser) return firstUser.content;
-    const secondUser = messages.find((m, i) => i > 0 && m.role === 'user' && m.content.trim());
-    if (secondUser) return secondUser.content;
-  }
-  return '';
+const LIVE_COLOR: Record<LiveState, string> = {
+  approval: '#f97316',
+  question: '#60a5fa',
+  working: '#d4a72c',
+};
+
+function formatResumeTime(ts: number): string {
+  return new Date(ts)
+    .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+    .replace(/\s?[AP]M$/i, '');
 }
 
 /** Extract a snippet around the first match, returning { before, match, after } */
@@ -94,6 +100,9 @@ export default function ChatHistorySidebar({
   errorSessionIds = new Set<string>(),
   suspendedSessionIds = new Set<string>(),
   waitingSessionIds = new Set<string>(),
+  live = EMPTY_LIVE,
+  approvals = EMPTY_APPROVALS,
+  waitResumeAt = EMPTY_RESUME,
 }: ChatHistorySidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -167,30 +176,38 @@ export default function ChatHistorySidebar({
     });
   }, [providerSessions, debouncedQuery, getSearchContent]);
 
-  // Group sessions: pinned first, then by date
-  const groupedSessions = useMemo(() => {
-    if (debouncedQuery.trim()) {
-      return [{ label: 'Results', sessions: filteredSessions }];
-    }
+  const isSearching = debouncedQuery.trim().length > 0;
+  const [now, setNow] = useState(() => Date.now());
+  const [olderOpen, setOlderOpen] = useState(false);
+  // Keyed by the approval (toolUseId), so a chat's next approval starts fresh.
+  const [approvingKey, setApprovingKey] = useState<string | null>(null);
 
-    const pinned = filteredSessions.filter(s => s.pinned);
-    const unpinned = filteredSessions.filter(s => !s.pinned);
+  const sections = useMemo(() => buildPanelSections({
+    sessions: providerSessions,
+    streaming: streamingSessionIds,
+    awaiting: awaitingSessionIds,
+    question: questionSessionIds,
+    live,
+    now,
+  }), [providerSessions, streamingSessionIds, awaitingSessionIds, questionSessionIds, live, now]);
 
-    const groups: { label: string; sessions: ChatSession[] }[] = [];
+  // Elapsed "Working · 2m" ticks every second while anything is live; the
+  // relative times in Recent only need a slow refresh.
+  const hasLive = sections.inProgress.length > 0;
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), hasLive ? 1000 : 30_000);
+    return () => clearInterval(t);
+  }, [hasLive]);
 
-    if (pinned.length > 0) {
-      groups.push({ label: 'Pinned', sessions: pinned });
-    }
-
-    for (const session of unpinned) {
-      const label = formatSessionDate(session.createdAt);
-      const existing = groups.find(g => g.label === label);
-      if (existing) existing.sessions.push(session);
-      else groups.push({ label, sessions: [session] });
-    }
-
-    return groups;
-  }, [filteredSessions, debouncedQuery]);
+  const handleAllow = async (e: React.MouseEvent, sessionId: string, approval: PendingApproval) => {
+    e.stopPropagation();
+    const key = approval.toolUseId;
+    setApprovingKey(key);
+    await approveFromSidebar(sessionId, approval);
+    // Success clears the approval upstream and the card moves on; on failure
+    // the button comes back so it can be retried (or the chat opened).
+    setApprovingKey(cur => (cur === key ? null : cur));
+  };
 
   // Get a search snippet for the session when searching
   const getSearchSnippet = useCallback((sessionId: string): { before: string; match: string; after: string } | null => {
@@ -205,11 +222,6 @@ export default function ChatHistorySidebar({
     const raw = getRawSearchContent(sessionId);
     return getMatchSnippet(raw, debouncedQuery);
   }, [debouncedQuery, providerSessions, getRawSearchContent]);
-
-  const getMessageCount = useCallback((session: ChatSession): number => {
-    if (session.messages && session.messages.length > 0) return session.messages.length;
-    return session.messageCount || 0;
-  }, []);
 
   const handleContextMenu = (e: React.MouseEvent, sessionId: string) => {
     e.preventDefault();
@@ -281,6 +293,145 @@ export default function ChatHistorySidebar({
     setRenamingId(null);
   };
 
+  const statusFor = (session: ChatSession) => {
+    const isRunning = streamingSessionIds.has(session.id);
+    const isAwaiting = awaitingSessionIds.has(session.id);
+    const isQuestion = questionSessionIds.has(session.id);
+    const isError = errorSessionIds.has(session.id);
+    const isSuspended = suspendedSessionIds.has(session.id);
+    const isWaiting = waitingSessionIds.has(session.id);
+    const isActive = session.id === activeSessionId;
+    const isUnread = !isActive && session.updatedAt > (session.lastViewedAt ?? session.updatedAt);
+    // Priority: blocked-on-you states first, then live activity, then passive markers.
+    const state = isAwaiting ? 'approval'
+      : isQuestion ? 'question'
+      : isRunning ? 'busy'
+      : isError ? 'error'
+      : isWaiting ? 'waiting'
+      : isUnread ? 'done'
+      : isSuspended ? 'suspended'
+      : isActive ? 'alive'
+      : 'inactive';
+    const title = isAwaiting ? 'Approval needed'
+      : isQuestion ? 'Waiting for your answer'
+      : isRunning ? 'Working...'
+      : isError ? 'Last turn ended in an error'
+      : isWaiting ? 'Waiting to resume — Claude scheduled a wakeup'
+      : isUnread ? 'Response complete'
+      : isSuspended ? 'Suspended after 30 min idle — send a message to resume'
+      : undefined;
+    const testState = state === 'approval' ? 'awaiting' : state;
+    const testId = state === 'inactive' ? undefined : `sidebar-status-${session.id}-${testState}`;
+    return { state, title, testId, isUnread, isWaiting } as const;
+  };
+
+  const renderRename = (session: ChatSession) => (
+    <input
+      ref={renameRef}
+      className="chat-history-rename-input"
+      value={renameValue}
+      onChange={e => setRenameValue(e.target.value)}
+      onBlur={() => handleRenameSubmit(session.id)}
+      onKeyDown={e => {
+        if (e.key === 'Enter') handleRenameSubmit(session.id);
+        if (e.key === 'Escape') setRenamingId(null);
+      }}
+      onClick={e => e.stopPropagation()}
+    />
+  );
+
+  const titleSpinner = (session: ChatSession) => titleGeneratingIds?.has(session.id) && (
+    <SaiLogo mode="scanner" size={12} className="chat-history-title-spinner" ariaLabel="Generating title" />
+  );
+
+  const renderLiveCard = (item: InProgressItem) => {
+    const { session, state } = item;
+    const status = statusFor(session);
+    const approval = state === 'approval' ? approvals.get(session.id) : undefined;
+    const detail = state === 'approval'
+      ? (approval ? (approval.command || approval.description || approval.toolName) : null)
+      : state === 'question' ? (item.detail ?? 'Waiting for your answer')
+      : item.detail;
+    const label = state === 'approval' ? 'Needs approval'
+      : state === 'question' ? 'Asked you'
+      : item.startedAt !== undefined ? `Working · ${formatElapsed(now - item.startedAt)}` : 'Working';
+    const isCurrent = session.id === activeSessionId;
+    return (
+      <div
+        key={session.id}
+        className={`chat-live-card chat-live-${state}${isCurrent ? ' history-card-active' : ''}`}
+        style={{ ['--c' as string]: LIVE_COLOR[state] } as React.CSSProperties}
+        onClick={() => onSelectSession(session.id)}
+        onContextMenu={e => handleContextMenu(e, session.id)}
+      >
+        {renamingId === session.id ? renderRename(session) : (
+          <>
+            <div className="chat-live-head">
+              <span className="chat-live-title">{session.title || 'Untitled'}</span>
+              {titleSpinner(session)}
+              <span className="chat-live-chip" data-testid={status.testId} title={status.title}>{label}</span>
+            </div>
+            {detail && <div className="chat-live-detail" title={detail}>{detail}</div>}
+            {state === 'approval' && (
+              <div className="chat-live-actions">
+                {approval && canApproveFromSidebar(approval) && (
+                  <button
+                    className="chat-live-btn chat-live-allow"
+                    disabled={approvingKey === approval.toolUseId}
+                    onClick={e => handleAllow(e, session.id, approval)}
+                  >Allow</button>
+                )}
+                <button
+                  className="chat-live-btn"
+                  onClick={e => { e.stopPropagation(); onSelectSession(session.id); }}
+                >Open</button>
+              </div>
+            )}
+            {state === 'working' && <div className="chat-live-bar" />}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const renderRow = (session: ChatSession, searching = false) => {
+    const status = statusFor(session);
+    const resumeAt = status.isWaiting ? waitResumeAt.get(session.id) : undefined;
+    const tag = fromTag(session);
+    const snippet = searching ? getSearchSnippet(session.id) : null;
+    return (
+      <div
+        key={session.id}
+        className={`chat-row${session.id === activeSessionId ? ' history-card-active' : ''}`}
+        onClick={() => onSelectSession(session.id)}
+        onContextMenu={e => handleContextMenu(e, session.id)}
+      >
+        {renamingId === session.id ? renderRename(session) : (
+          <>
+            <div className="chat-row-main">
+              <StatusSlot>
+                {status.state !== 'inactive' && (
+                  <WorkspaceSquircle state={status.state} title={status.title} data-testid={status.testId} />
+                )}
+              </StatusSlot>
+              <span className={`chat-row-title${status.isUnread ? ' unread' : ''}`}>{session.title || 'Untitled'}</span>
+              {tag && <span className="chat-row-from">{tag}</span>}
+              {titleSpinner(session)}
+              <span className="chat-row-when">
+                {resumeAt !== undefined ? `resumes ${formatResumeTime(resumeAt)}` : formatLastUsed(lastUsed(session), now)}
+              </span>
+            </div>
+            {snippet && (
+              <div className="chat-history-card-preview">
+                {snippet.before}<mark className="chat-history-match">{snippet.match}</mark>{snippet.after}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="chat-history-sidebar sidebar-mount">
       {/* Search bar */}
@@ -316,123 +467,48 @@ export default function ChatHistorySidebar({
             <span>{debouncedQuery ? 'No matching conversations' : 'No conversations yet'}</span>
           </div>
         ) : (
-          groupedSessions.map((group) => (
-            <div key={group.label}>
-              <div className="chat-history-group-label">
-                {group.label === 'Pinned' && <Pin size={10} />}
-                {group.label}
-              </div>
-              {group.sessions.map(session => (
-                <div
-                  key={session.id}
-                  className={`chat-history-card ${session.id === activeSessionId ? 'history-card-active' : ''}`}
-                  onClick={() => onSelectSession(session.id)}
-                  onContextMenu={e => handleContextMenu(e, session.id)}
-                >
-                  {renamingId === session.id ? (
-                    <input
-                      ref={renameRef}
-                      className="chat-history-rename-input"
-                      value={renameValue}
-                      onChange={e => setRenameValue(e.target.value)}
-                      onBlur={() => handleRenameSubmit(session.id)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') handleRenameSubmit(session.id);
-                        if (e.key === 'Escape') setRenamingId(null);
-                      }}
-                      onClick={e => e.stopPropagation()}
-                    />
-                  ) : (
-                    <>
-                      {(() => {
-                        const isUnread = session.id !== activeSessionId
-                          && session.updatedAt > (session.lastViewedAt ?? session.updatedAt);
-                        return (
-                          <>
-                            <div className="chat-history-card-header">
-                              {(() => {
-                                const isRunning = streamingSessionIds.has(session.id);
-                                const isAwaiting = awaitingSessionIds.has(session.id);
-                                const isQuestion = questionSessionIds.has(session.id);
-                                const isError = errorSessionIds.has(session.id);
-                                const isSuspended = suspendedSessionIds.has(session.id);
-                                const isWaiting = waitingSessionIds.has(session.id);
-                                const isActive = session.id === activeSessionId;
-                                // Priority: blocked-on-you states first, then live
-                                // activity, then passive markers.
-                                const state = isAwaiting ? 'approval'
-                                  : isQuestion ? 'question'
-                                  : isRunning ? 'busy'
-                                  : isError ? 'error'
-                                  : isWaiting ? 'waiting'
-                                  : isUnread ? 'done'
-                                  : isSuspended ? 'suspended'
-                                  : isActive ? 'alive'
-                                  : 'inactive';
-                                const title = isAwaiting ? 'Approval needed'
-                                  : isQuestion ? 'Waiting for your answer'
-                                  : isRunning ? 'Working...'
-                                  : isError ? 'Last turn ended in an error'
-                                  : isWaiting ? 'Waiting to resume — Claude scheduled a wakeup'
-                                  : isUnread ? 'Response complete'
-                                  : isSuspended ? 'Suspended after 30 min idle — send a message to resume'
-                                  : undefined;
-                                const testId = isAwaiting ? `sidebar-status-${session.id}-awaiting`
-                                  : isQuestion ? `sidebar-status-${session.id}-question`
-                                  : isRunning ? `sidebar-status-${session.id}-busy`
-                                  : isError ? `sidebar-status-${session.id}-error`
-                                  : isWaiting ? `sidebar-status-${session.id}-waiting`
-                                  : isUnread ? `sidebar-status-${session.id}-done`
-                                  : isSuspended ? `sidebar-status-${session.id}-suspended`
-                                  : isActive ? `sidebar-status-${session.id}-alive`
-                                  : undefined;
-                                return (
-                                  <StatusSlot>
-                                    <WorkspaceSquircle state={state} title={title} data-testid={testId} />
-                                  </StatusSlot>
-                                );
-                              })()}
-                              <span
-                                className={`chat-history-card-title${streamingSessionIds.has(session.id) ? ' sai-shimmer' : ''}`}
-                              >{session.title || 'Untitled'}</span>
-                              {titleGeneratingIds?.has(session.id) && (
-                                <SaiLogo mode="scanner" size={12} className="chat-history-title-spinner" ariaLabel="Generating title" />
-                              )}
-                              {session.id === activeSessionId && (
-                                <span className="chat-history-active-badge">ACTIVE</span>
-                              )}
-                            </div>
-                            {debouncedQuery.trim() ? (
-                              (() => {
-                                const snippet = getSearchSnippet(session.id);
-                                if (!snippet) return null;
-                                return (
-                                  <div className="chat-history-card-preview">
-                                    {snippet.before}<mark className="chat-history-match">{snippet.match}</mark>{snippet.after}
-                                  </div>
-                                );
-                              })()
-                            ) : (
-                              getSessionPreview(session) && (
-                                <div className="chat-history-card-preview">
-                                  {getSessionPreview(session)}
-                                </div>
-                              )
-                            )}
-                            <div className="chat-history-card-meta">
-                              <span>{getMessageCount(session)} msgs</span>
-                              <span className="chat-history-meta-dot">&middot;</span>
-                              <span>{formatRelativeTime(session.createdAt)}</span>
-                            </div>
-                          </>
-                        );
-                      })()}
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          ))
+          <>
+            {isSearching ? (
+              <>
+                <div className="chat-history-group-label">Results</div>
+                {filteredSessions.map(s => renderRow(s, true))}
+              </>
+            ) : (
+              <>
+                {sections.inProgress.length > 0 && (
+                  <>
+                    <div className="chat-history-group-label chat-section-label">
+                      In progress <span className="chat-section-count">{sections.inProgress.length}</span>
+                    </div>
+                    <div className="chat-live-list">
+                      {sections.inProgress.map(renderLiveCard)}
+                    </div>
+                  </>
+                )}
+                {sections.pinned.length > 0 && (
+                  <>
+                    <div className="chat-history-group-label"><Pin size={10} />Pinned</div>
+                    {sections.pinned.map(s => renderRow(s))}
+                  </>
+                )}
+                {sections.recent.length > 0 && (
+                  <>
+                    <div className="chat-history-group-label">Recent</div>
+                    {sections.recent.map(s => renderRow(s))}
+                  </>
+                )}
+                {sections.older.length > 0 && (
+                  <>
+                    <button className="chat-older-toggle" onClick={() => setOlderOpen(o => !o)}>
+                      <span className={`chat-older-caret${olderOpen ? ' open' : ''}`}>▸</span>
+                      {`Older · ${sections.older.length} chats`}
+                    </button>
+                    {olderOpen && sections.older.map(s => renderRow(s))}
+                  </>
+                )}
+              </>
+            )}
+          </>
         )}
       </div>
 
@@ -536,47 +612,191 @@ export default function ChatHistorySidebar({
           align-items: center;
           gap: 4px;
         }
-        .chat-history-card {
-          padding: 8px 10px;
-          margin: 1px 6px;
-          border-radius: 6px;
+        .chat-section-label {
+          justify-content: space-between;
+        }
+        .chat-section-count {
+          background: var(--surface-4);
+          border-radius: 8px;
+          padding: 0 6px;
+          font-size: 10px;
+          letter-spacing: 0;
+          color: var(--text-secondary);
+        }
+        .chat-live-list {
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+          margin: 0 6px 6px;
+        }
+        .chat-live-card {
+          position: relative;
+          overflow: hidden;
+          padding: 7px 9px 8px 12px;
+          border-radius: 7px;
+          background: var(--surface-3);
+          border: 1px solid var(--border-subtle);
           cursor: pointer;
           transition: background 0.15s;
         }
-        .chat-history-card:hover {
-          background: var(--surface-4);
+        .chat-live-card::before {
+          content: '';
+          position: absolute;
+          left: 0; top: 0; bottom: 0;
+          width: 3px;
+          background: var(--c);
         }
-        .history-card-active {
-          border-left: 2px solid var(--accent);
-          background: var(--accent-dim);
+        .chat-live-card:hover { background: var(--surface-4); }
+        .chat-live-card.history-card-active {
+          box-shadow: inset 0 0 0 1px var(--accent);
         }
-        .history-card-active:hover {
-          background: rgba(var(--accent-rgb), 0.18);
-        }
-        .chat-history-card-header {
+        .chat-live-head {
           display: flex;
           align-items: center;
           gap: 6px;
-          margin-bottom: 3px;
+          min-width: 0;
         }
-        .chat-history-card-title {
+        .chat-live-title {
+          flex: 1;
+          min-width: 0;
           font-weight: 500;
           font-size: 13px;
           color: var(--text);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          flex: 1;
         }
-        .chat-history-active-badge {
-          font-size: 9px;
-          background: var(--accent);
-          color: #000;
-          padding: 1px 5px;
-          border-radius: 3px;
-          font-weight: 600;
+        .chat-live-chip {
           flex-shrink: 0;
+          font-size: 10.5px;
+          font-weight: 600;
+          padding: 1px 7px;
+          border-radius: 10px;
+          color: var(--c);
+          background: color-mix(in srgb, var(--c) 16%, transparent);
+          white-space: nowrap;
+          font-variant-numeric: tabular-nums;
         }
+        .chat-live-detail {
+          margin-top: 3px;
+          font-size: 11.5px;
+          color: var(--text-muted);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .chat-live-actions {
+          display: flex;
+          gap: 6px;
+          margin-top: 6px;
+        }
+        .chat-live-btn {
+          font: inherit;
+          font-size: 11px;
+          padding: 2px 9px;
+          border-radius: 5px;
+          background: var(--surface-4);
+          border: 1px solid var(--border-subtle);
+          color: var(--text);
+          cursor: pointer;
+        }
+        .chat-live-btn:hover { background: var(--surface-2); }
+        .chat-live-allow {
+          background: #f97316;
+          border-color: #f97316;
+          color: #1a1000;
+          font-weight: 600;
+        }
+        .chat-live-allow:hover { background: #fb8a3c; }
+        .chat-live-allow:disabled { opacity: 0.55; cursor: default; }
+        .chat-live-bar {
+          position: absolute;
+          left: 3px; right: 0; bottom: 0;
+          height: 2px;
+          background: linear-gradient(90deg, transparent, var(--c), transparent);
+          background-size: 40% 100%;
+          background-repeat: no-repeat;
+          animation: chat-live-sweep 1.6s linear infinite;
+        }
+        @keyframes chat-live-sweep {
+          from { background-position: -40% 0; }
+          to { background-position: 140% 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .chat-live-bar { animation: none; background-size: 100% 100%; opacity: 0.5; }
+        }
+        .chat-row {
+          padding: 5px 8px;
+          margin: 0 6px;
+          border-radius: 6px;
+          cursor: pointer;
+          transition: background 0.15s;
+        }
+        .chat-row:hover { background: var(--surface-4); }
+        .chat-row.history-card-active {
+          background: rgba(var(--accent-rgb), 0.12);
+          box-shadow: inset 2px 0 0 var(--accent);
+        }
+        .chat-row.history-card-active:hover { background: rgba(var(--accent-rgb), 0.18); }
+        .chat-row-main {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          min-width: 0;
+        }
+        .chat-row-title {
+          flex: 0 1 auto;
+          min-width: 0;
+          font-size: 13px;
+          color: var(--text-secondary);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .chat-row.history-card-active .chat-row-title { color: var(--text); }
+        .chat-row-title.unread {
+          color: var(--text);
+          font-weight: 600;
+        }
+        .chat-row-from {
+          flex: none;
+          white-space: nowrap;
+          font-size: 10px;
+          color: var(--text-muted);
+          background: var(--surface-4);
+          border-radius: 4px;
+          padding: 0 5px;
+        }
+        .chat-row-when {
+          margin-left: auto;
+          padding-left: 6px;
+          flex-shrink: 0;
+          font-size: 11px;
+          color: var(--text-muted);
+          white-space: nowrap;
+        }
+        .chat-row .chat-history-card-preview {
+          margin: 2px 0 0 22px;
+        }
+        .chat-older-toggle {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          width: calc(100% - 12px);
+          margin: 6px 6px 2px;
+          padding: 5px 8px;
+          background: none;
+          border: none;
+          border-radius: 6px;
+          color: var(--text-muted);
+          font: inherit;
+          font-size: 11.5px;
+          cursor: pointer;
+          text-align: left;
+        }
+        .chat-older-toggle:hover { background: var(--surface-4); color: var(--text-secondary); }
+        .chat-older-caret { display: inline-block; transition: transform 0.15s; }
+        .chat-older-caret.open { transform: rotate(90deg); }
         .chat-history-card-preview {
           font-size: 11px;
           color: var(--text-muted);
@@ -586,18 +806,6 @@ export default function ChatHistorySidebar({
           display: -webkit-box;
           -webkit-line-clamp: 2;
           -webkit-box-orient: vertical;
-        }
-        .chat-history-card-meta {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-size: 11px;
-          color: var(--text-muted);
-          opacity: 0.7;
-        }
-        .chat-history-meta-dot {
-          color: var(--text-muted);
-          opacity: 0.4;
         }
         .chat-history-rename-input {
           width: 100%;

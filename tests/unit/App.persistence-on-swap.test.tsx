@@ -176,14 +176,14 @@ describe('App: persistence on session swap', () => {
       // Give A a message so flushAndPersist will write it to the DB
       messages: [msgA],
       messageCount: 1,
-      updatedAt: 1000,
+      updatedAt: Date.now() - 2000, // recent: chats idle 7+ days fold into Older
     });
     sessionB = makeSession({
       id: 'session-B',
       title: 'Chat B',
       messages: [],
       messageCount: 0,
-      updatedAt: 2000,
+      updatedAt: Date.now() - 1000,
     });
 
     // Seed dbGetMessagesTail so clicking A populates activeSession.messages
