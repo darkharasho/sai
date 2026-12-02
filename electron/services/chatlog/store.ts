@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import type { ChatMessage } from '../../../src/types';
 import type { ChatEvent, ChatLogEntry, ChatMeta, ChatSettings, ChatSnapshot, ChatState } from '../../../src/lib/chat/types';
 import { emptyChatState, normalizeChatState, persistableState, reduceChat, reduceMany, stateFromMessages } from '../../../src/lib/chat/reducer';
+import { generateSmartTitle } from '../../../src/sessions';
 
 export interface ReadResult { snapshot: ChatSnapshot | null; entries: ChatLogEntry[]; headSeq: number; meta: ChatMeta | null }
 
@@ -282,6 +283,13 @@ export class ChatLogStore {
     l.state = reduceChat(l.state, entry);
     meta.headSeq = entry.seq;
     meta.updatedAt = ts;
+    // A chat names itself from its first real message, so list rows (the
+    // phone's chat list) never sit untitled; the desktop's AI title or a
+    // rename replaces it later via patchMeta.
+    if (!meta.title && ev.type === 'user_message' && ev.local !== true && typeof ev.text === 'string') {
+      const title = generateSmartTitle(ev.text);
+      if (title) meta.title = title;
+    }
     meta.openTurn = l.state.turn.streaming;
     setQueued(meta, l.state.queue.length);
     this.remember(chatId, l);
@@ -365,8 +373,10 @@ export class ChatLogStore {
     const m = this.index[chatId];
     if (!m) return;
     const titleChanged = patch.title !== undefined && patch.title !== m.title;
-    if (patch.title !== undefined) m.title = patch.title;
-    if (patch.provider !== undefined) m.provider = patch.provider;
+    const providerChanged = patch.provider !== undefined && patch.provider !== m.provider;
+    if (!titleChanged && !providerChanged) return;
+    if (titleChanged) m.title = patch.title;
+    if (providerChanged) m.provider = patch.provider!;
     this.writeIndex();
     if (titleChanged) this.emitMeta(chatId, m.projectPath);
   }

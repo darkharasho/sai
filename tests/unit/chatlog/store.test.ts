@@ -567,3 +567,44 @@ describe('ChatLogStore realpath cache bound', () => {
     expect(s.realCacheSize()).toBeLessThanOrEqual(256);
   });
 });
+
+describe('ChatLogStore titles', () => {
+  it('names an untitled chat from its first user message', () => {
+    const { s } = mk();
+    s.append('c1', um('can you fix the login page'), init);
+    expect(s.meta('c1')!.title).toBe('Fix the login page');
+    s.append('c1', um('something else'));
+    expect(s.meta('c1')!.title).toBe('Fix the login page');
+  });
+
+  it('skips local notes and blank text when naming', () => {
+    const { s } = mk();
+    s.append('c1', { type: 'user_message', text: '/help', local: true }, init);
+    s.append('c1', um('   '));
+    expect(s.meta('c1')!.title).toBeUndefined();
+    s.append('c1', um('real question'));
+    expect(s.meta('c1')!.title).toBe('Real question');
+  });
+
+  it('keeps a title set by patchMeta and persists it across reopen', () => {
+    const { s, dir } = mk();
+    s.append('c1', um('first'), init);
+    s.patchMeta('c1', { title: 'AI title' });
+    s.append('c1', um('second'));
+    expect(s.meta('c1')!.title).toBe('AI title');
+    s.close();
+    const { s: s2 } = mk(dir);
+    expect(s2.meta('c1')!.title).toBe('AI title');
+  });
+
+  it('patchMeta with an unchanged title does not notify listeners', () => {
+    const { s } = mk();
+    s.append('c1', um('first'), init);
+    const cb = vi.fn();
+    s.onMetaChange(cb);
+    s.patchMeta('c1', { title: 'First' });
+    expect(cb).not.toHaveBeenCalled();
+    s.patchMeta('c1', { title: 'Renamed' });
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+});
