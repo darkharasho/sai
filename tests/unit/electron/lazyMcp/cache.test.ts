@@ -87,4 +87,23 @@ describe('ensureProbe', () => {
     expect(pids.length).toBe(1);
     expect(await waitDead(pids[0])).toBe(true);
   });
+
+  it('keeps the lists that work when one advertised list is unimplemented', async () => {
+    const dir = mkdir();
+    const entry = fixtureEntry({ FAKE_RESOURCES: '1' });
+    expect(await ensureProbe(dir, entry, dir)).not.toBeNull();
+    const cached = readCache(dir, cacheKeyFor(entry))!;
+    expect((cached.lists['tools/list'] as any).tools[0].name).toBe('echo');
+    expect(cached.lists['resources/list']).toEqual({ resources: [] });
+    expect('resources/templates/list' in cached.lists).toBe(false);
+  });
+
+  it('merges paginated lists into one page', async () => {
+    const dir = mkdir();
+    const entry = fixtureEntry({ FAKE_TOOLS: 'a,b,c,d,e', FAKE_PAGE_SIZE: '2' });
+    expect(await ensureProbe(dir, entry, dir)).not.toBeNull();
+    const list = readCache(dir, cacheKeyFor(entry))!.lists['tools/list'] as any;
+    expect(list.tools.map((t: any) => t.name)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(list.nextCursor).toBeUndefined();
+  });
 });

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { z } from 'zod';
 import { GroupStdioTransport } from './groupStdioTransport';
 import { devlog } from '../devlog';
 
@@ -16,6 +17,9 @@ export interface CachedServer {
   };
   lists: Partial<Record<ListMethod, unknown>>;
 }
+
+// Passthrough: each list's items live under a method-specific key.
+const ListResultSchema = z.object({ nextCursor: z.string().optional() }).passthrough();
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -48,6 +52,28 @@ export function writeCache(dir: string, key: string, data: CachedServer): void {
   fs.renameSync(tmp, target);
 }
 
+const LIST_KEY: Record<ListMethod, string> = {
+  'tools/list': 'tools',
+  'prompts/list': 'prompts',
+  'resources/list': 'resources',
+  'resources/templates/list': 'resourceTemplates',
+};
+
+/** Follows nextCursor and returns one merged page, so the cache answers a whole list in a single response. */
+async function fetchAllPages(client: Client, method: ListMethod): Promise<unknown> {
+  const key = LIST_KEY[method];
+  const items: unknown[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await client.request({ method, params: cursor ? { cursor } : {} } as any, ListResultSchema) as Record<string, unknown>;
+    items.push(...((page[key] as unknown[] | undefined) ?? []));
+    cursor = typeof page.nextCursor === 'string' && !seen.has(page.nextCursor) ? page.nextCursor : undefined;
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return { [key]: items };
+}
+
 export async function fetchServerSnapshot(client: Client): Promise<CachedServer> {
   const caps = (client.getServerCapabilities() ?? {}) as Record<string, unknown>;
   const info = client.getServerVersion();
@@ -59,11 +85,13 @@ export async function fetchServerSnapshot(client: Client): Promise<CachedServer>
   const instructions = client.getInstructions();
   if (instructions !== undefined) initialize.instructions = instructions;
   const lists: CachedServer['lists'] = {};
-  if (caps.tools) lists['tools/list'] = await client.listTools();
-  if (caps.prompts) lists['prompts/list'] = await client.listPrompts();
-  if (caps.resources) {
-    lists['resources/list'] = await client.listResources();
-    lists['resources/templates/list'] = await client.listResourceTemplates();
+  const methods: ListMethod[] = [];
+  if (caps.tools) methods.push('tools/list');
+  if (caps.prompts) methods.push('prompts/list');
+  if (caps.resources) methods.push('resources/list', 'resources/templates/list');
+  for (const method of methods) {
+    // A server may advertise a capability yet not implement every list (MethodNotFound): skip just that one.
+    try { lists[method] = await fetchAllPages(client, method); } catch { /* omit */ }
   }
   return { initialize, lists };
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fake stdio MCP server for tests. Newline-delimited JSON-RPC, no dependencies.
 // Env: FAKE_TOOLS, FAKE_INSTRUCTIONS, FAKE_START_DELAY_MS, FAKE_GRANDCHILD_PIDFILE,
-//      FAKE_SPAWN_LOG, FAKE_ASK_ROOTS
+//      FAKE_SPAWN_LOG, FAKE_ASK_ROOTS, FAKE_RESOURCES (advertise resources, implement
+//      resources/list but NOT resources/templates/list), FAKE_PAGE_SIZE (paginate tools/list)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
@@ -49,7 +50,7 @@ async function handle(msg) {
       if (delay) await new Promise((r) => setTimeout(r, delay));
       const result = {
         protocolVersion: params?.protocolVersion || '2025-06-18',
-        capabilities: { tools: { listChanged: true } },
+        capabilities: { tools: { listChanged: true }, ...(env.FAKE_RESOURCES ? { resources: {} } : {}) },
         serverInfo: { name: 'fake-mcp', version: '1.0.0' },
       };
       if (env.FAKE_INSTRUCTIONS) result.instructions = env.FAKE_INSTRUCTIONS;
@@ -57,11 +58,21 @@ async function handle(msg) {
     }
     case 'notifications/initialized': return;
     case 'ping': return reply(id, {});
-    case 'tools/list':
-      return reply(id, { tools: tools.map((name) => ({
+    case 'tools/list': {
+      const all = tools.map((name) => ({
         name, description: `fake ${name}`,
         inputSchema: { type: 'object', properties: {}, additionalProperties: true },
-      })) });
+      }));
+      const size = Number(env.FAKE_PAGE_SIZE) || 0;
+      if (!size) return reply(id, { tools: all });
+      const start = Number(params?.cursor) || 0;
+      const result = { tools: all.slice(start, start + size) };
+      if (start + size < all.length) result.nextCursor = String(start + size);
+      return reply(id, result);
+    }
+    case 'resources/list':
+      if (!env.FAKE_RESOURCES) return fail(id, -32601, `Method not found: ${method}`);
+      return reply(id, { resources: [] });
     case 'tools/call': return callTool(id, params?.name, params?.arguments);
     default:
       if (id !== undefined) fail(id, -32601, `Method not found: ${method}`);
