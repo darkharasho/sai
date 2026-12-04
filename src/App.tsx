@@ -90,6 +90,7 @@ import { deriveChatCanvasTouches } from './canvas/chatCanvases';
 import { CanvasSidebar } from './components/Canvas/CanvasSidebar';
 import { expandEditorPanel, type PanelId } from './lib/panelLayout';
 import { canvasLiveness, isCanvasFile, isProjectCanvas, workspaceAgentLive, workspaceLiveChats } from './canvas/canvasFiles';
+import { SharedStyle } from './components/SharedStyle';
 
 interface ScopeReconcileBridge {
   claudeReconcileScope?: (projectPath: string, scope?: string) => void;
@@ -277,12 +278,12 @@ function WelcomeTypewriter() {
         verticalAlign: 'text-bottom',
         animation: 'cursor-blink 1s step-start infinite',
       }} />}
-      <style>{`
+      <SharedStyle css={`
         @keyframes cursor-blink {
           0% { opacity: 1; }
           50% { opacity: 0; }
         }
-      `}</style>
+      `} />
     </span>
   );
 }
@@ -4393,7 +4394,7 @@ export default function App() {
         onWorkspaceSwitch={handleProjectSwitch}
       />}
 
-      <style>{`
+      <SharedStyle css={`
         .accordion-panel {
           display: flex;
           flex-direction: column;
@@ -4550,7 +4551,7 @@ export default function App() {
           z-index: 9999;
           cursor: row-resize;
         }
-      `}</style>
+      `} />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { Check, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SPRING, useReducedMotionTransition } from './motion';
 import { buildTaskRegistry } from './taskRegistry';
+import { SharedStyle } from '../SharedStyle';
 
 export interface Todo {
   id: string;
@@ -210,7 +211,7 @@ export default function TodoProgress({ messages, isStreaming, todos: todosOverri
         )}
       </AnimatePresence>
 
-      <style>{`
+      <SharedStyle css={`
         .todo-ring-wrap {
           position: relative;
           display: inline-flex;
@@ -349,7 +350,7 @@ export default function TodoProgress({ messages, isStreaming, todos: todosOverri
           color: var(--text);
           font-weight: 500;
         }
-      `}</style>
+      `} />
     </span>
   );
 }

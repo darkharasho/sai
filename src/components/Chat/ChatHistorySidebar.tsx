@@ -13,6 +13,7 @@ import {
 } from './chatsPanelModel';
 import { approveFromSidebar, canApproveFromSidebar } from '../../lib/chat/approveFromSidebar';
 import { inferSessionProvider } from '../../lib/sessionProvider';
+import { SharedStyle } from '../SharedStyle';
 
 interface ChatHistorySidebarProps {
   sessions: ChatSession[];
@@ -544,7 +545,7 @@ export default function ChatHistorySidebar({
         />
       )}
 
-      <style>{`
+      <SharedStyle css={`
         .chat-history-sidebar {
           width: var(--sidebar-width);
           background: var(--surface-1);
@@ -848,7 +849,7 @@ export default function ChatHistorySidebar({
           border-radius: 2px;
           padding: 0 1px;
         }
-      `}</style>
+      `} />
     </div>
   );
 }

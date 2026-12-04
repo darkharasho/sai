@@ -1,6 +1,7 @@
 import { CornerDownRight } from 'lucide-react';
 import SaiLogo from './SaiLogo';
 import { useThinkingDriver } from './Chat/useThinkingDriver';
+import { SharedStyle } from './SharedStyle';
 
 interface ThinkingAnimationProps {
   color?: string;
@@ -49,7 +50,7 @@ export default function ThinkingAnimation({ color, hint }: ThinkingAnimationProp
           <span className="thinking-hint-detail">{hintDetail}</span>
         </div>
       )}
-      <style>{`
+      <SharedStyle css={`
         .thinking-hint-line {
           display: flex;
           align-items: center;
@@ -88,7 +89,7 @@ export default function ThinkingAnimation({ color, hint }: ThinkingAnimationProp
         @media (prefers-reduced-motion: reduce) {
           .thinking-hint-line { animation: none; }
         }
-      `}</style>
+      `} />
     </div>
   );
 }

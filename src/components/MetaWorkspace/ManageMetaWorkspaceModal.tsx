@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type { MetaWorkspace, MetaWorkspaceProject, MetaWorkspaceRuntime } from '../../types';
 import { Layers, X, FolderOpen, Trash2 } from 'lucide-react';
 import { basename } from '../../utils/pathUtils';
+import { SharedStyle } from '../SharedStyle';
 
 interface Props {
   meta: MetaWorkspace;
@@ -274,7 +275,7 @@ export function ManageMetaWorkspaceModal({ meta, onClose, onUpdated, onDeleted }
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .mmwm-overlay {
           position: fixed;
           inset: 0;
@@ -301,7 +302,7 @@ export function ManageMetaWorkspaceModal({ meta, onClose, onUpdated, onDeleted }
         .mmwm-modal::-webkit-scrollbar { width: 6px; }
         .mmwm-modal::-webkit-scrollbar-thumb { background: var(--border-hairline); border-radius: 3px; }
         .mmwm-modal::-webkit-scrollbar-track { background: transparent; }
-      `}</style>
+      `} />
     </div>
   );
 }

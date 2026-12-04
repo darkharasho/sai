@@ -1695,7 +1695,7 @@ export function registerClaudeHandlers(win: BrowserWindow) {
     getClaudeBackend().generateTitle(cwd, userMessage, aiProvider)
   );
 
-  // Idle-scope sweep: stop Claude scopes that have been inactive for >30 min
+  // Idle-scope sweep: stop Claude scopes that have been inactive for >IDLE_SCOPE_MS (10 min)
   if (idleSweepTimer) clearInterval(idleSweepTimer);
   idleSweepTimer = setInterval(() => {
     // SDK mode runs its own sweep inside SdkBackend over live query sessions.

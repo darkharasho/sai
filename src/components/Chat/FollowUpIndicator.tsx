@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { WAITING_CSS } from './WaitingIndicator';
+import { SharedStyle } from '../SharedStyle';
 
 interface Props {
   state: 'following' | 'resuming' | 'stalled';
@@ -33,10 +34,10 @@ export default function FollowUpIndicator({ state, waitingFor, onCheckNow, onDis
       <span className={stalled ? 'sai-waiting-label' : 'sai-waiting-label sai-shimmer'}>{text}</span>
       {stalled && <button className="sai-waiting-cancel" disabled={sent} onClick={() => { if (sent) return; setSent(true); onCheckNow(); }}>Check now</button>}
       {stalled && onDismiss && <button className="sai-waiting-cancel" aria-label="Dismiss" onClick={onDismiss}><X size={12} aria-hidden /></button>}
-      <style>{WAITING_CSS + `
+      <SharedStyle css={WAITING_CSS + `
         .sai-followup-stalled { border-color: color-mix(in srgb, var(--warning, #d9a441) 45%, transparent); }
         .sai-followup-warn { color: var(--warning, #d9a441); }
-      `}</style>
+      `} />
     </div>
   );
 }

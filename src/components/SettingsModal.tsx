@@ -11,6 +11,7 @@ import { ACCENTS, isAccentId, type AccentId } from '../accents';
 import { ALL_CODEX_EFFORTS, effortsForCodexModel, normalizeCodexEffort } from '../lib/codexEffort';
 import { setMessageStampMode } from './Chat/useMessageStampPref';
 import { setTaskTagsPref } from './Chat/useTaskTagsPref';
+import { SharedStyle } from './SharedStyle';
 
 const EFFORT_OPTIONS: { id: EffortLevel; label: string }[] = [
   { id: 'low',    label: 'Low'    },
@@ -1905,7 +1906,7 @@ export default function SettingsModal({ onClose, onSettingChange, onOpenWhatsNew
           </div>
         </div>
 
-        <style>{`
+        <SharedStyle css={`
           .settings-overlay {
             position: fixed;
             inset: 0;
@@ -2271,7 +2272,7 @@ export default function SettingsModal({ onClose, onSettingChange, onOpenWhatsNew
             font-family: 'Geist Mono', 'JetBrains Mono', 'Fira Code', monospace !important;
             font-size: 12px !important;
           }
-        `}</style>
+        `} />
       </div>
     </div>
   );

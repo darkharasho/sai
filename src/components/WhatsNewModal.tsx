@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { X } from 'lucide-react';
 import SaiLogo from './SaiLogo';
 import type { FetchStatus, ReleaseEntry } from '../hooks/useWhatsNew';
+import { SharedStyle } from './SharedStyle';
 
 interface Props {
   isOpen: boolean;
@@ -173,7 +174,7 @@ export default function WhatsNewModal({ isOpen, version, releases, fetchStatus, 
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .whats-new-markdown h1,
         .whats-new-markdown h2,
         .whats-new-markdown h3 {
@@ -195,7 +196,7 @@ export default function WhatsNewModal({ isOpen, version, releases, fetchStatus, 
           font-size: 12px;
         }
         .whats-new-markdown a { color: var(--accent); }
-      `}</style>
+      `} />
     </div>
   );
 }

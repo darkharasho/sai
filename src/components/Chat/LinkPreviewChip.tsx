@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { SiJirasoftware, SiLinear, SiGithub } from '@icons-pack/react-simple-icons';
 import { ExternalLink, User, AlertCircle } from 'lucide-react';
 import type { LinkPreviewMatch } from './linkPreview';
+import { SharedStyle } from '../SharedStyle';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -244,7 +245,7 @@ export default function LinkPreviewChip({ preview, children }: Props) {
           </button>
         </div>
       )}
-      <style>{STYLES}</style>
+      <SharedStyle css={STYLES} />
     </span>
   );
 }

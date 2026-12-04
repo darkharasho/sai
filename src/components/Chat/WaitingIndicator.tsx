@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AlarmClock } from 'lucide-react';
 import type { WaitMeta } from '../../../electron/services/waitClassifier';
 import { formatCountdown, formatWakeTime, formatElapsed } from './formatCountdown';
+import { SharedStyle } from '../SharedStyle';
 
 interface Props {
   wait: WaitMeta;
@@ -117,7 +118,7 @@ export default function WaitingIndicator({ wait, startedAtMs, onCancel, liveTask
         </button>
       ) : body}
       <button className="sai-waiting-cancel" onClick={onCancel}>Cancel</button>
-      <style>{WAITING_CSS}</style>
+      <SharedStyle css={WAITING_CSS} />
     </div>
   );
 }

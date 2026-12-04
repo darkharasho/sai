@@ -23,6 +23,7 @@ import { ToolResultImagePreview } from './ToolResultImagePreview';
 import { parseToolError } from '../../lib/toolResultContent';
 import { BashCommandView } from './BashCommandView';
 import { BashOutputView } from './BashOutputView';
+import { SharedStyle } from '../SharedStyle';
 
 function parseMcpName(name: string): { server: string; tool: string } | null {
   if (!name.startsWith('mcp__')) return null;
@@ -1332,7 +1333,7 @@ export default function ToolCallCard({ toolCall, defaultExpanded = true, metaRun
             </motion.div>
           )}
         </AnimatePresence>
-        <style>{`
+        <SharedStyle css={`
           .tool-call-chevron-wrap {
             display: inline-flex;
             align-items: center;
@@ -2113,7 +2114,7 @@ export default function ToolCallCard({ toolCall, defaultExpanded = true, metaRun
             color: var(--text-muted);
             font-style: italic;
           }
-        ` + CARD_MD_STYLES}</style>
+        ` + CARD_MD_STYLES} />
       </motion.div>
     </>
   );

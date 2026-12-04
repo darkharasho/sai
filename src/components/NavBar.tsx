@@ -2,6 +2,7 @@ import { FolderClosed, GitBranch, MessagesSquare, Puzzle, Server, Search } from 
 import { WorkspaceSquircle } from './shared/WorkspaceSquircle';
 import type { IndicatorState } from '../lib/workspaceStatus';
 import { DOT_MASK_URL } from '../lib/assets';
+import { SharedStyle } from './SharedStyle';
 
 type OverallStatus = 'approval' | 'done' | 'busy' | 'busy-done' | null;
 
@@ -84,7 +85,7 @@ export default function NavBar({ activeSidebar, onToggle, gitChangeCount = 0, ch
           <WorkspaceSquircle state={overallStatus as IndicatorState} />
         </div>
       )}
-      <style>{`
+      <SharedStyle css={`
         .navbar {
           width: var(--nav-width);
           background: var(--surface-0);
@@ -209,7 +210,7 @@ export default function NavBar({ activeSidebar, onToggle, gitChangeCount = 0, ch
           align-items: center;
           justify-content: center;
         }
-      `}</style>
+      `} />
     </div>
   );
 }

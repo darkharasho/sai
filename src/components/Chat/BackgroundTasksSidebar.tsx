@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { isTerminalDetail, type BackgroundTaskDetail } from '../../../electron/services/claudeBackend/backgroundTasks';
 import BackgroundTaskCard from './BackgroundTaskCard';
 import { DONE_HOLD_MS, partitionTasks } from './backgroundTaskView';
+import { SharedStyle } from '../SharedStyle';
 
 interface Props {
   tasks: BackgroundTaskDetail[];
@@ -143,7 +144,7 @@ export default function BackgroundTasksSidebar({ tasks, onClose, onStopTask }: P
           )}
         </LayoutGroup>
       </div>
-      <style>{SIDEBAR_CSS}</style>
+      <SharedStyle css={SIDEBAR_CSS} />
     </aside>
   );
 }

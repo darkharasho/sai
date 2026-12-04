@@ -4,6 +4,7 @@ import { useMcpLive } from '../MCP/useMcpLive';
 import { HIDDEN_LIVE_NAMES, MCP_TERMINAL_HINT, mcpDisplayName } from '../MCP/mcpView';
 import { isHttpUrl } from '../MCP/McpAuthCard';
 import { MCP_BUTTON_CSS } from '../MCP/McpStyles';
+import { SharedStyle } from '../SharedStyle';
 
 interface McpAuthNudgeProps {
   projectPath: string;
@@ -92,7 +93,7 @@ export default function McpAuthNudge({ projectPath, scope, enabled = true, onOpe
       {message}
       {action}
       <button type="button" className="mcp-nudge-x" aria-label="Dismiss" onClick={() => setDismissedKey(key)}><X size={12} /></button>
-      <style>{`
+      <SharedStyle css={`
         .mcp-nudge { display:flex; align-items:center; gap:10px; margin:0 0 8px; padding:7px 10px; border-radius:8px; background:color-mix(in srgb, var(--accent) 7%, transparent); border:1px solid color-mix(in srgb, var(--accent) 30%, transparent); font-size:12.5px; color:var(--text); }
         .mcp-nudge b { font-weight:600; }
         .mcp-nudge-dot { width:7px; height:7px; border-radius:50%; background:var(--red); flex-shrink:0; }
@@ -100,7 +101,7 @@ export default function McpAuthNudge({ projectPath, scope, enabled = true, onOpe
         .mcp-nudge-x { margin-left:auto; background:none; border:none; color:var(--text-muted); cursor:pointer; padding:2px; display:flex; }
         .mcp-nudge-x:hover { color:var(--text); }
         ${MCP_BUTTON_CSS}
-      `}</style>
+      `} />
     </div>
   );
 }

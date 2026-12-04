@@ -35,6 +35,7 @@ import ReasoningBlock from './ReasoningBlock';
 import LoadGuardEventCard from './LoadGuardEventCard';
 import { renderEmojiSpan } from './emojiIcons';
 import { parseUserAttachments, fileBadge, shortDir } from './userAttachments';
+import { SharedStyle } from '../SharedStyle';
 
 // Message IDs that have already played their entry animation. Prevents the
 // animation from replaying if a message remounts (e.g. workspace swap, list
@@ -600,7 +601,7 @@ function ChatMessage({
           </div>
         </div>
 
-        <style>{`
+        <SharedStyle css={`
           @media (prefers-reduced-motion: no-preference) {
             @keyframes chat-msg-error-pulse {
               0%   { box-shadow: 0 0 0 1px var(--accent); }
@@ -777,7 +778,7 @@ function ChatMessage({
           .chat-msg-error-clear--confirming:hover {
             background: color-mix(in srgb, var(--red) 14%, transparent);
           }
-        `}</style>
+        `} />
       </motion.div>
     );
   }
@@ -1004,7 +1005,7 @@ function ChatMessage({
         </Stagger>
       )}
       {lightboxSrc && <ImageModal src={lightboxSrc} onClose={() => setLightboxSrc(null)} />}
-      <style>{`
+      <SharedStyle css={`
         .chat-msg {
           margin-bottom: 16px;
           padding: 0 16px;
@@ -1301,7 +1302,7 @@ function ChatMessage({
         .img-modal-ctx button:hover {
           background: var(--bg-secondary, #2a2a2a);
         }
-      `}</style>
+      `} />
     </motion.div>
     {watcherTargets.length > 0 && (
       <div className="chat-msg chat-msg-watcher-row" data-testid="chat-msg-watcher-row">

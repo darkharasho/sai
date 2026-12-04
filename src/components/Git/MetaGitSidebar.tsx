@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { MetaWorkspaceRuntime, GitFile, AIProvider } from '../../types';
 import GitSidebar from './GitSidebar';
+import { SharedStyle } from '../SharedStyle';
 
 interface Props {
   runtime: MetaWorkspaceRuntime;
@@ -18,7 +19,7 @@ export function MetaGitSidebar({ runtime, onFileClick, commitMessageProvider }: 
 
   return (
     <div className="meta-git-sidebar">
-      <style>{`
+      <SharedStyle css={`
         .meta-git-sidebar {
           width: var(--sidebar-width);
           min-width: var(--sidebar-width);
@@ -106,7 +107,7 @@ export function MetaGitSidebar({ runtime, onFileClick, commitMessageProvider }: 
         .meta-git-section .embedded-git {
           border-top: 1px solid var(--border-hairline);
         }
-      `}</style>
+      `} />
       <div className="meta-git-header">
         <span>{repos.length} repos</span>
         <button onClick={() => setCollapsed(Object.fromEntries(repos.map(r => [r.linkName, true])))}>Collapse all</button>

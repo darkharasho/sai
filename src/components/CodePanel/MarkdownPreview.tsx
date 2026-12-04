@@ -3,6 +3,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeRaw from 'rehype-raw';
 import { Eye } from 'lucide-react';
+import { SharedStyle } from '../SharedStyle';
 
 interface MarkdownPreviewProps {
   content: string;
@@ -38,7 +39,7 @@ export default function MarkdownPreview({ content, onTogglePreview }: MarkdownPr
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .md-preview-body {
           flex: 1;
           overflow-y: auto;
@@ -144,7 +145,7 @@ export default function MarkdownPreview({ content, onTogglePreview }: MarkdownPr
           flex-shrink: 0;
           background: var(--surface-1);
         }
-      `}</style>
+      `} />
     </div>
   );
 }

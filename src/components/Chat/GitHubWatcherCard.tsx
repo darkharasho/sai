@@ -4,6 +4,7 @@ import { GitBranch, ExternalLink, AlertCircle, CheckCircle2, XCircle, CircleDot,
 import { SPRING, useReducedMotionTransition } from './motion';
 import type { GitHubWatchTarget } from './githubRunResolver';
 import type { GitHubWatcherSnapshot } from '../../types';
+import { SharedStyle } from '../SharedStyle';
 
 // Cards re-poll a non-terminal snapshot only if it's fresher than this; older
 // "in progress" snapshots freeze on resume, so scrolling deep history doesn't spam the API.
@@ -759,7 +760,7 @@ export default function GitHubWatcherCard({ target, messageId, seedSnapshot }: G
           </a>
         </div>
       </div>
-      <style>{`
+      <SharedStyle css={`
         .chat-msg-watcher-row {
           display: flex;
           flex-wrap: wrap;
@@ -1091,7 +1092,7 @@ export default function GitHubWatcherCard({ target, messageId, seedSnapshot }: G
           .gh-watcher-pipe-pulse { animation: none; opacity: 0; }
           .gh-watcher-pipe-bar-fill { animation: none; }
         }
-      `}</style>
+      `} />
     </motion.div>
   );
 }

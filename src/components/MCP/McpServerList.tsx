@@ -1,5 +1,6 @@
 import { ChevronRight, Loader2 } from 'lucide-react';
 import { MCP_SOURCE_ICON, MCP_TERMINAL_HINT, type McpRow, type groupMcpRows } from './mcpView';
+import { SharedStyle } from '../SharedStyle';
 
 interface McpServerListProps {
   groups: ReturnType<typeof groupMcpRows>;
@@ -55,11 +56,11 @@ export default function McpServerList({ groups, canSignIn, liveAvailable, busy, 
           ))}
         </div>
       ))}
-      <style>{`
+      <SharedStyle css={`
         .mcp-attn { margin: 6px 10px 4px; border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); background: color-mix(in srgb, var(--red) 6%, transparent); border-radius: 8px; }
         .mcp-attn .mcp-grp { color: var(--red); padding-top: 8px; }
         .mcp-chev { color: var(--text-muted); flex-shrink: 0; }
-      `}</style>
+      `} />
     </>
   );
 }

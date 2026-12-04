@@ -1,5 +1,6 @@
 import { PendingApproval } from '../types';
 import { basename } from '../utils/pathUtils';
+import { SharedStyle } from './SharedStyle';
 
 export interface ApprovalBannerEntry {
   projectPath: string;
@@ -53,7 +54,7 @@ export default function ApprovalBanner({ approvals, currentProjectPath, onSwitch
       >
         ×
       </button>
-      <style>{`
+      <SharedStyle css={`
         .approval-banner {
           display: flex;
           align-items: center;
@@ -127,7 +128,7 @@ export default function ApprovalBanner({ approvals, currentProjectPath, onSwitch
           opacity: 1;
           background: rgba(255, 255, 255, 0.08);
         }
-      `}</style>
+      `} />
     </div>
   );
 }

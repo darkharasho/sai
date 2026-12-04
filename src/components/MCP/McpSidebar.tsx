@@ -12,6 +12,7 @@ import McpIcon from './McpIcon';
 import CodexMcpConfigPanel from './CodexMcpConfigPanel';
 import SaiLogo from '../SaiLogo';
 import type { AIProvider, McpServer, McpServerConfig, RegistryMcpServer } from '../../types';
+import { SharedStyle } from '../SharedStyle';
 
 type Tab = 'installed' | 'browse';
 type View = 'list' | 'detail' | 'add' | 'edit' | 'registry-detail';
@@ -289,7 +290,7 @@ export default function McpSidebar({ provider = 'claude', projectPath, scope }: 
             />
           )}
         </div>
-        <style>{`
+        <SharedStyle css={`
           .codex-mcp-header { display: flex; align-items: center; gap: 9px; padding: 13px 12px; border-bottom: 1px solid var(--border-hairline); color: var(--text); }
           .codex-mcp-title { font-size: 12px; font-weight: 650; }
           .codex-mcp-subtitle { margin-top: 2px; color: var(--text-muted); font-size: 10px; }
@@ -301,7 +302,7 @@ export default function McpSidebar({ provider = 'claude', projectPath, scope }: 
           .codex-mcp-failure, .codex-mcp-unavailable { color: var(--text-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
           .codex-mcp-failure { margin-top: 4px; color: var(--error, #e07171); }
           .codex-mcp-unavailable { padding: 14px 12px; }
-        `}</style>
+        `} />
       </div>
     );
   }
@@ -461,7 +462,7 @@ export default function McpSidebar({ provider = 'claude', projectPath, scope }: 
           )}
         </div>
 
-        <style>{`
+        <SharedStyle css={`
           .mcp-sidebar {
             width: var(--sidebar-width);
             background: var(--surface-1);
@@ -644,7 +645,7 @@ export default function McpSidebar({ provider = 'claude', projectPath, scope }: 
             cursor: pointer;
             font-size: 11px;
           }
-        `}</style>
+        `} />
       </div>
     );
   };

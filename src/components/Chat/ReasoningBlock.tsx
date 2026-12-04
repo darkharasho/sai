@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Sparkles } from 'lucide-react';
 import { SPRING, useReducedMotionTransition } from './motion';
 import { SEED_GROW_INITIAL, SEED_GROW_ANIMATE, useSeedGrow } from './seedGrow';
+import { SharedStyle } from '../SharedStyle';
 
 interface Props {
   text: string;
@@ -108,7 +109,7 @@ export default function ReasoningBlock({ text, live, quiet, startedAt, durationM
       {!live && open && (
         <div className="rsn-body">{text}</div>
       )}
-      <style>{`
+      <SharedStyle css={`
         .rsn {
           /* Full width to line up flush with the tool-call cards below it. */
           margin: 0 0 10px;
@@ -213,7 +214,7 @@ export default function ReasoningBlock({ text, live, quiet, startedAt, durationM
           .rsn-body { animation: none; }
           .rsn-chev { transition: none; }
         }
-      `}</style>
+      `} />
     </motion.div>
   );
 }
