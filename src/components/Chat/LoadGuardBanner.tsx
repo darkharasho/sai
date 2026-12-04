@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { LoadGuardPublicState } from '../../../electron/services/loadGuard';
 import type { TopUser } from '../../../electron/services/loadGuard/types';
+import { SharedStyle } from '../SharedStyle';
 
 const gb = (kb: number) => (kb / 1024 / 1024).toFixed(1);
 
@@ -39,7 +40,7 @@ export default function LoadGuardBanner({ state }: { state: LoadGuardPublicState
           ))}
         </ul>
       )}
-      <style>{`
+      <SharedStyle css={`
         .load-guard-banner {
           flex-shrink: 0;
           padding: 10px 16px;
@@ -68,7 +69,7 @@ export default function LoadGuardBanner({ state }: { state: LoadGuardPublicState
         .load-guard-users li { display: flex; justify-content: space-between; gap: 12px; }
         .load-guard-user-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .load-guard-user-sai { color: var(--red); }
-      `}</style>
+      `} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import type { MetaWorkspaceRuntime } from '../../types';
+import { SharedStyle } from '../SharedStyle';
 
 interface Props {
   runtime: MetaWorkspaceRuntime;
@@ -65,7 +66,7 @@ export function IncludedProjectsControl({ runtime, onMentionInsert }: Props) {
             ))}
           </div>
         )}
-        <style>{`
+        <SharedStyle css={`
           .ipc-dropdown-wrapper {
             position: relative;
             display: flex;
@@ -130,7 +131,7 @@ export function IncludedProjectsControl({ runtime, onMentionInsert }: Props) {
           .ipc-popover-meta.missing {
             color: var(--orange, #e8a04a);
           }
-        `}</style>
+        `} />
       </div>
     );
   }
@@ -149,7 +150,7 @@ export function IncludedProjectsControl({ runtime, onMentionInsert }: Props) {
           @{p.linkName}
         </button>
       ))}
-      <style>{`
+      <SharedStyle css={`
         .ipc-chips {
           display: flex;
           align-items: center;
@@ -176,7 +177,7 @@ export function IncludedProjectsControl({ runtime, onMentionInsert }: Props) {
           opacity: 0.5;
           cursor: not-allowed;
         }
-      `}</style>
+      `} />
     </div>
   );
 }

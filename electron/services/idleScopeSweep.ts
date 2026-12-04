@@ -29,5 +29,7 @@ export function sweepIdleScopes({ now, idleMs, scopes, stop }: SweepOptions): vo
   }
 }
 
-export const IDLE_SCOPE_MS = 30 * 60 * 1000;
-export const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+// Each idle claude CLI holds ~250 MB plus its MCP children; resuming a swept
+// scope costs only a slower first send, so reap fairly aggressively.
+export const IDLE_SCOPE_MS = 10 * 60 * 1000;
+export const SWEEP_INTERVAL_MS = 2 * 60 * 1000;

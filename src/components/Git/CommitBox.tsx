@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { GitBranch, Check, ArrowUp, ArrowDown, Sparkle, Sparkles, Plus, ChevronDown, X } from 'lucide-react';
 import StashMenu from './StashMenu';
 import { RebaseButton } from './RebaseControls';
+import { SharedStyle } from '../SharedStyle';
 
 
 function fuzzyMatch(str: string, pattern: string): boolean {
@@ -530,7 +531,7 @@ export default function CommitBox({ branch, ahead, behind, onCommit, onPush, onP
           Pull{behind > 0 ? ` ${behind}` : ''}
         </button>
       </div>
-      <style>{`
+      <SharedStyle css={`
         .sparkle-frame {
           position: absolute;
           inset: 0;
@@ -588,7 +589,7 @@ export default function CommitBox({ branch, ahead, behind, onCommit, onPush, onP
         .branch-item.active {
           color: var(--accent);
         }
-      `}</style>
+      `} />
     </div>
   );
 }

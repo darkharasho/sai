@@ -1,10 +1,11 @@
 import { MCP_BUTTON_CSS } from '../MCP/McpStyles';
+import { SharedStyle } from '../SharedStyle';
 
 /** Plugins panel CSS — rows, groups and detail mirror the MCP panel's look.
  *  Rendered once at the PluginsSidebar root, above every view. */
 export default function PluginStyles() {
   return (
-    <style>{`
+    <SharedStyle css={`
       ${MCP_BUTTON_CSS}
       .mcp-btn { display: inline-flex; align-items: center; gap: 4px; }
       .mcp-btn.sm { padding: 2px 7px; font-size: 10.5px; }
@@ -77,6 +78,6 @@ export default function PluginStyles() {
       .plg-meta dt { color: var(--text-muted); }
       .plg-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
       .plg-mono { font: 10.5px 'Geist Mono', monospace; color: var(--text-secondary); }
-    `}</style>
+    `} />
   );
 }

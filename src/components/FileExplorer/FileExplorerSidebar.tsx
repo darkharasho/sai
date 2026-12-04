@@ -4,6 +4,7 @@ import type { DirEntry, MetaWorkspaceRuntime } from '../../types';
 import ContextMenu from './ContextMenu';
 import { basename } from '../../utils/pathUtils';
 import { isCrossProjectMove } from '../../lib/syntheticRoot';
+import { SharedStyle } from '../SharedStyle';
 
 const IMAGE_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg',
@@ -517,7 +518,7 @@ export default function FileExplorerSidebar({ projectPath, onFileOpen, metaRunti
         );
       })()}
 
-      <style>{`
+      <SharedStyle css={`
         .tree-row {
           display: flex;
           align-items: center;
@@ -624,7 +625,7 @@ export default function FileExplorerSidebar({ projectPath, onFileOpen, metaRunti
           color: var(--accent);
           background: var(--surface-4);
         }
-      `}</style>
+      `} />
     </div>
   );
 }

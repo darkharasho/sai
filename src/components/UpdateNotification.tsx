@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Download, CheckCircle, X } from 'lucide-react';
 import SaiLogo from './SaiLogo';
+import { SharedStyle } from './SharedStyle';
 
 type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready' | 'error';
 
@@ -106,7 +107,7 @@ export default function UpdateNotification() {
         </div>
       )}
 
-      <style>{`
+      <SharedStyle css={`
         .update-notification {
           -webkit-app-region: no-drag;
           display: flex;
@@ -198,7 +199,7 @@ export default function UpdateNotification() {
           opacity: 1;
           background: rgba(255,255,255,0.1);
         }
-      `}</style>
+      `} />
     </div>
   );
 }

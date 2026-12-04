@@ -6,6 +6,7 @@ import { useMessageStampPref, formatStampTime } from './useMessageStampPref';
 import { revealWords } from './wordReveal';
 import { hasRevealed, markRevealed } from './revealRegistry';
 import { prefersReducedMotion, EASING } from './motion';
+import { SharedStyle } from '../SharedStyle';
 
 function formatMs(ms: number): string {
   const totalSec = Math.floor(ms / 1000);
@@ -207,7 +208,7 @@ export default function StreamingAssistantHead({ streaming, content, durationMs,
           {children}
         </motion.div>
       </div>
-      <style>{`
+      <SharedStyle css={`
         .sah-clock { transition: color .45s ease; }
         .sah-clock--done { color: var(--text-muted); }
         .sah-status {
@@ -225,7 +226,7 @@ export default function StreamingAssistantHead({ streaming, content, durationMs,
           .sah-root { animation: none; }
           .sah-status { transition: none; }
         }
-      `}</style>
+      `} />
     </div>
   );
 }

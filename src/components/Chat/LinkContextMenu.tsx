@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { isPhone } from '../../lib/platform';
 import { Copy, ExternalLink } from 'lucide-react';
+import { SharedStyle } from '../SharedStyle';
 
 // Right-click a link in a chat message → "Copy link address" / "Open link".
 // One delegated handler per message: any <a href> inside it, plus elements
@@ -157,7 +158,7 @@ function LinkContextMenu({ x, y, href, onClose, onOpen }: MenuState & { onClose:
           <ExternalLink size={14} /> Open link
         </button>
       )}
-      <style>{`
+      <SharedStyle css={`
         .link-ctx {
           position: fixed;
           z-index: 2000;
@@ -183,7 +184,7 @@ function LinkContextMenu({ x, y, href, onClose, onOpen }: MenuState & { onClose:
           cursor: pointer;
         }
         .link-ctx-item:hover { background: var(--surface-4); }
-      `}</style>
+      `} />
     </div>,
     document.body,
   );

@@ -7,6 +7,7 @@ import { registerTerminal, unregisterTerminal, setActiveTerminalId } from '../..
 import { getTerminalTheme, type ThemeId } from '../../themes';
 import type { TerminalTab } from '../../types';
 import '@xterm/xterm/css/xterm.css';
+import { SharedStyle } from '../SharedStyle';
 
 // ─── TerminalInstance ────────────────────────────────────────────────────────
 
@@ -486,7 +487,7 @@ export default function TerminalPanel({
         </div>
       )}
 
-      <style>{`
+      <SharedStyle css={`
         .terminal-panel {
           height: 280px;
           flex-shrink: 0;
@@ -657,7 +658,7 @@ export default function TerminalPanel({
           max-width: 300px;
           font-size: 13px;
         }
-      `}</style>
+      `} />
     </div>
   );
 }

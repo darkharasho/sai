@@ -1,4 +1,5 @@
 import type { LoadGuardChatEvent, LoadGuardTopUser } from '../../types';
+import { SharedStyle } from '../SharedStyle';
 
 // Events are persisted with chat history, so every rendered value is coerced:
 // a non-string reaching string ops once blanked the whole app.
@@ -12,7 +13,7 @@ export default function LoadGuardEventCard({ event }: { event: LoadGuardChatEven
     return (
       <div className="lg-card lg-card-note" data-testid="load-guard-card">
         <Callout title="System load:" text={str(event.text).replace(NOTE_PREFIX, '')} />
-        <style>{CSS}</style>
+        <SharedStyle css={CSS} />
       </div>
     );
   }
@@ -44,7 +45,7 @@ export default function LoadGuardEventCard({ event }: { event: LoadGuardChatEven
         </ul>
       )}
       <Callout title="Told the AI:" text={str(ev?.toldAi)} />
-      <style>{CSS}</style>
+      <SharedStyle css={CSS} />
     </div>
   );
 }

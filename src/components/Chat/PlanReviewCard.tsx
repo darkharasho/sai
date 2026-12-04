@@ -5,6 +5,7 @@ import { FileText, Check, X, ChevronRight, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SPRING, useReducedMotionTransition } from './motion';
 import { CARD_MD_CLASS, CARD_MD_STYLES } from './markdownCardStyles';
+import { SharedStyle } from '../SharedStyle';
 
 interface PlanReviewCardProps {
   plan: string;
@@ -140,7 +141,7 @@ export default function PlanReviewCard({
           )}
         </AnimatePresence>
       </motion.div>
-      <style>{STYLES + CARD_MD_STYLES}</style>
+      <SharedStyle css={STYLES + CARD_MD_STYLES} />
     </>
   );
 }

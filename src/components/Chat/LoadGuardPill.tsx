@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LoadGuardPublicState } from '../../../electron/services/loadGuard';
+import { SharedStyle } from '../SharedStyle';
 
 const RECOVERED_MS = 60_000;
 
@@ -36,7 +37,7 @@ export default function LoadGuardPill({ state }: { state: LoadGuardPublicState }
   return (
     <>
       <span className={`load-guard-pill load-guard-pill-${kind}`} role="status">{text}</span>
-      <style>{`
+      <SharedStyle css={`
         .load-guard-pill {
           flex-shrink: 0;
           display: inline-flex;
@@ -53,7 +54,7 @@ export default function LoadGuardPill({ state }: { state: LoadGuardPublicState }
         .load-guard-pill-warning { --pill-c: var(--accent); }
         .load-guard-pill-paused, .load-guard-pill-override { --pill-c: var(--red); }
         .load-guard-pill-recovered { --pill-c: var(--green); }
-      `}</style>
+      `} />
     </>
   );
 }

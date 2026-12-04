@@ -7,6 +7,7 @@ import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
 import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
 import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
 import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import { SharedStyle } from '../SharedStyle';
 
 // Monaco environment setup for workers
 self.MonacoEnvironment = {
@@ -487,7 +488,7 @@ export default function MonacoEditor({ filePath, content, fontSize = 13, minimap
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .monaco-statusbar {
           display: flex;
           align-items: center;
@@ -542,7 +543,7 @@ export default function MonacoEditor({ filePath, content, fontSize = 13, minimap
           top: 50%;
           transform: translateY(-50%);
         }
-      `}</style>
+      `} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, Copy, Check, ExternalLink, Loader } from 'lucide-react';
+import { SharedStyle } from './SharedStyle';
 
 interface Props {
   onSuccess: (user: { login: string; avatar_url: string; name: string }) => void;
@@ -137,7 +138,7 @@ export default function GitHubAuthModal({ onSuccess, onClose }: Props) {
           </div>
         )}
 
-        <style>{`
+        <SharedStyle css={`
           .gh-modal-overlay {
             position: fixed;
             inset: 0;
@@ -286,7 +287,7 @@ export default function GitHubAuthModal({ onSuccess, onClose }: Props) {
             font-size: 13px;
             margin-bottom: 14px;
           }
-        `}</style>
+        `} />
       </div>
     </div>
   );

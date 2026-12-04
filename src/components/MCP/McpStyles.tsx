@@ -1,3 +1,4 @@
+import { SharedStyle } from '../SharedStyle';
 /** `.mcp-btn` — shared by the panel and the chat nudge (which renders outside
  *  the panel, so it injects this rule set itself). */
 export const MCP_BUTTON_CSS = `
@@ -13,7 +14,7 @@ export const MCP_BUTTON_CSS = `
  *  Rendered once at the McpSidebar root, above every view. */
 export default function McpStyles() {
   return (
-    <style>{`
+    <SharedStyle css={`
       .mcp-grp { display: flex; justify-content: space-between; padding: 10px 12px 4px; font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
       .mcp-row { display: flex; align-items: center; gap: 9px; padding: 7px 12px; cursor: pointer; }
       .mcp-row:hover { background: var(--surface-4); }
@@ -89,6 +90,6 @@ export default function McpStyles() {
       .mcp-server-form .submit-btn { width: 100%; padding: 8px; background: var(--accent); color: var(--bg-primary); border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 12px; margin-top: 4px; }
       .mcp-server-form .submit-btn:hover { background: var(--accent-hover); }
       .mcp-error { margin: 8px 10px; padding: 6px 8px; font-size: 11px; color: var(--red); background: var(--surface-2); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); border-radius: 6px; overflow-wrap: anywhere; }
-    `}</style>
+    `} />
   );
 }

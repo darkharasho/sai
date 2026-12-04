@@ -204,6 +204,7 @@ import {
   type ClaudeRateLimitRecord,
   type CodexRateLimitsSnapshot,
 } from '../../lib/composerTelemetry';
+import { SharedStyle } from '../SharedStyle';
 
 type CodexPermission = 'auto' | 'read-only' | 'full-access';
 
@@ -2561,7 +2562,7 @@ export default function ChatPanel({ projectPath, overlayControl, permissionMode:
           />
         </div>
       </LayoutGroup>
-      <style>{`
+      <SharedStyle css={`
         .chat-panel {
           flex: 1;
           display: flex;
@@ -2935,7 +2936,7 @@ export default function ChatPanel({ projectPath, overlayControl, permissionMode:
         @media (prefers-reduced-motion: reduce) {
           .thinking-cursor-block { animation: none; opacity: 1; }
         }
-      `}</style>
+      `} />
     </div>
   );
 }

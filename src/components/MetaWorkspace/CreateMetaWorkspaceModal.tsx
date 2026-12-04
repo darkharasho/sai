@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type { MetaWorkspaceRuntime } from '../../types';
 import { Layers, X, FolderOpen, Plus } from 'lucide-react';
 import { basename } from '../../utils/pathUtils';
+import { SharedStyle } from '../SharedStyle';
 
 interface DraftProject {
   path: string;
@@ -258,7 +259,7 @@ export function CreateMetaWorkspaceModal({ recentProjects, onClose, onCreated }:
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .cmwm-overlay {
           position: fixed;
           inset: 0;
@@ -285,7 +286,7 @@ export function CreateMetaWorkspaceModal({ recentProjects, onClose, onCreated }:
         .cmwm-modal::-webkit-scrollbar { width: 6px; }
         .cmwm-modal::-webkit-scrollbar-thumb { background: var(--border-hairline); border-radius: 3px; }
         .cmwm-modal::-webkit-scrollbar-track { background: transparent; }
-      `}</style>
+      `} />
     </div>
   );
 }

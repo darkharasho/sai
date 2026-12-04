@@ -6,6 +6,7 @@ import { basename } from '../utils/pathUtils';
 import SaiLogo from './SaiLogo';
 import { WorkspaceSquircle, StatusSlot } from './shared/WorkspaceSquircle';
 import { HOME_WORKSPACE_NAME, isHomeWorkspace } from '../lib/homeWorkspace';
+import { SharedStyle } from './SharedStyle';
 
 export type PaletteMode = 'files' | 'commands' | 'grep' | 'sessions';
 
@@ -413,7 +414,7 @@ export default function CommandPalette({
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .cp-backdrop {
           position: fixed;
           inset: 0;
@@ -583,7 +584,7 @@ export default function CommandPalette({
           from { opacity: 0; transform: translateX(-50%) translateY(-8px); }
           to { opacity: 1; transform: translateX(-50%) translateY(0); }
         }
-      `}</style>
+      `} />
     </>
   );
 }

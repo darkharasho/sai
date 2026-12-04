@@ -14,6 +14,7 @@ import SaiLogo from './SaiLogo';
 import { DOT_MASK_URL } from '../lib/assets';
 import { WorkspaceSquircle, StatusSlot } from './shared/WorkspaceSquircle';
 import type { IndicatorState } from '../lib/workspaceStatus';
+import { SharedStyle } from './SharedStyle';
 
 interface GitHubUser {
   login: string;
@@ -820,7 +821,7 @@ export default function TitleBar({ projectPath, onProjectChange, completedWorksp
           onCancel={() => setCloseTarget(null)}
         />
       )}
-      <style>{`
+      <SharedStyle css={`
         .titlebar {
           height: var(--titlebar-height);
           background: var(--surface-0);
@@ -1422,7 +1423,7 @@ export default function TitleBar({ projectPath, onProjectChange, completedWorksp
           color: var(--text-muted);
           text-align: center;
         }
-      `}</style>
+      `} />
     </div>
   );
 }

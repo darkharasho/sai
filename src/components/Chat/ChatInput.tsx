@@ -27,6 +27,7 @@ import { getCapabilities } from '../../providers/capabilities';
 import { effortsForCodexModel, normalizeCodexEffort } from '../../lib/codexEffort';
 import type { SlashCommandInfo } from '../../lib/slashCommands';
 import type { ContextUsageView, UsageLimitView } from '../../lib/composerTelemetry';
+import { SharedStyle } from '../SharedStyle';
 
 type ModelOption = { id: string; label: string; description: string; recommended?: boolean; oneM?: boolean; extra?: boolean };
 
@@ -1658,7 +1659,7 @@ export default function ChatInput({ projectPath, onSend, overlayControl, onBefor
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .input-wrapper {
           padding: 16px 15% 12px;
           position: relative;
@@ -2342,7 +2343,7 @@ export default function ChatInput({ projectPath, onSend, overlayControl, onBefor
         }
         .stop-btn:hover { background: #ff6b4f; }
 
-      `}</style>
+      `} />
     </div>
   );
 }

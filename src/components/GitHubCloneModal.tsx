@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { X, Search, Lock, Globe, Loader, FolderOpen } from 'lucide-react';
+import { SharedStyle } from './SharedStyle';
 
 const GitHubIcon = ({ size = 18 }: { size?: number }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" width={size} height={size}>
@@ -245,7 +246,7 @@ export default function GitHubCloneModal({ onCloned, onClose }: Props) {
           </div>
         )}
 
-        <style>{`
+        <SharedStyle css={`
           .clone-modal-overlay {
             position: fixed;
             inset: 0;
@@ -508,7 +509,7 @@ export default function GitHubCloneModal({ onCloned, onClose }: Props) {
             font-family: 'JetBrains Mono', monospace;
             margin-bottom: 16px;
           }
-        `}</style>
+        `} />
       </div>
     </div>
   );

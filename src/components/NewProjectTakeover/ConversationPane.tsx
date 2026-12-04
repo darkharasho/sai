@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import SaiLogo from '../SaiLogo';
 import type { BrainstormMessage } from './useBrainstormBrief';
+import { SharedStyle } from '../SharedStyle';
 
 export interface ConversationPaneProps {
   messages: BrainstormMessage[];
@@ -231,7 +232,7 @@ export default function ConversationPane({
         </div>
       </div>
 
-      <style>{`
+      <SharedStyle css={`
         .brainstorm-msg p { margin: 0 0 6px 0; }
         .brainstorm-msg p:last-child { margin-bottom: 0; }
         .brainstorm-msg ul, .brainstorm-msg ol { margin: 4px 0 6px 0; padding-left: 20px; }
@@ -293,7 +294,7 @@ export default function ConversationPane({
         .brainstorm-transcript::-webkit-scrollbar-thumb:hover {
           background: var(--accent);
         }
-      `}</style>
+      `} />
     </div>
   );
 }

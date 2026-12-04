@@ -4,6 +4,7 @@ import { ArrowUp, ChevronsUp, FileText, Image, ListOrdered, Terminal, X } from '
 import { motion, AnimatePresence } from 'motion/react';
 import { isPhone } from '../../lib/platform';
 import { SPRING, useReducedMotionTransition } from './motion';
+import { SharedStyle } from '../SharedStyle';
 
 interface MessageQueueProps {
   queue: QueuedMessage[];
@@ -155,7 +156,7 @@ export default function MessageQueue({ queue, onRemove, onPromote, onSendNow }: 
           )}
         </AnimatePresence>
 
-        <style>{`
+        <SharedStyle css={`
           .queue-badge-wrap {
             position: relative;
             display: inline-flex;
@@ -282,7 +283,7 @@ export default function MessageQueue({ queue, onRemove, onPromote, onSendNow }: 
             color: var(--red);
             background: color-mix(in srgb, var(--red) 10%, transparent);
           }
-        `}</style>
+        `} />
       </motion.span>
     </AnimatePresence>
   );
@@ -311,7 +312,7 @@ export function QueueStrip({ queue, onRemove, onSendNow }: Omit<MessageQueueProp
           </button>
         </div>
       ))}
-      <style>{`
+      <SharedStyle css={`
         .queue-strip { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px; }
         .queue-strip-item {
           display: flex; align-items: center; gap: 8px;
@@ -331,7 +332,7 @@ export function QueueStrip({ queue, onRemove, onSendNow }: Omit<MessageQueueProp
         }
         .queue-strip-btn--send { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
         .queue-strip-btn--cancel { color: var(--text-muted); }
-      `}</style>
+      `} />
     </div>
   );
 }

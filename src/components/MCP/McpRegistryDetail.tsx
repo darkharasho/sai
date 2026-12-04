@@ -1,6 +1,7 @@
 import { ArrowLeft, ExternalLink, Globe, Package, Radio } from 'lucide-react';
 import McpIcon from './McpIcon';
 import type { RegistryMcpServer, McpServerConfig } from '../../types';
+import { SharedStyle } from '../SharedStyle';
 
 interface McpRegistryDetailProps {
   server: RegistryMcpServer;
@@ -110,7 +111,7 @@ export default function McpRegistryDetail({ server, onBack, onInstall }: McpRegi
         </div>
       )}
 
-      <style>{`
+      <SharedStyle css={`
         .mcp-registry-detail {
           width: var(--sidebar-width);
           background: var(--surface-1);
@@ -313,7 +314,7 @@ export default function McpRegistryDetail({ server, onBack, onInstall }: McpRegi
           color: var(--text-muted);
           word-break: break-all;
         }
-      `}</style>
+      `} />
     </div>
   );
 }
