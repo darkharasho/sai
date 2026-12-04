@@ -45,6 +45,8 @@ import { classifyTurnEnd, isSchedulingTool, isBackgroundLaunch, isAsyncLaunchRes
 import { clamp, type PermMode } from '../remote/clamp';
 import { parseUserMcpConfigPaths } from './userMcpConfig';
 import { loadExternalMcpForSdk } from './externalMcp';
+import { lazyBlockedByPolicy } from '../lazyMcp/eligibility';
+import type { LazyMcpRegistry } from '../lazyMcp/registry';
 import { recordMcpRuntimeStatus, getMcpRuntimeStatus, isMcpSignInWaiting, notifyMcpInitFrame } from './mcpRuntimeStatus';
 import { buildSdkOptions } from './sdkOptions';
 import { buildSudoPreToolUseHook, getSudoBroker } from '../sudo';
@@ -407,6 +409,30 @@ export interface SdkBackendDeps {
    * (no judge) so tests never spawn `claude`.
    */
   judgeFollowUp?: ((finalText: string) => Promise<FollowUpVerdict | null>) | null;
+  /**
+   * Lazy MCP registry: wraps eligible stdio servers in on-demand proxies and
+   * owns their children per chat scope. Default: the process-wide registry —
+   * but only when queryFn is NOT injected; with a fake queryFn (tests) the
+   * default is null (servers pass through, no proxies, no probes).
+   */
+  lazyMcp?: SdkLazyMcp | null;
+}
+
+type SdkLazyMcp = Pick<LazyMcpRegistry, 'lazify' | 'releaseScope' | 'releaseAll'>;
+
+/** Lazy-required so importing sdkBackend never loads electron (lazyMcp/index). */
+function defaultLazyMcp(): SdkLazyMcp | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('../lazyMcp').getLazyMcpRegistry();
+  } catch { return null; /* electron unavailable (tests) */ }
+}
+
+/** Managed/user MCP policy is set — never wrap (the CLI doesn't filter sdk servers). */
+function lazyMcpBlocked(): boolean {
+  return lazyBlockedByPolicy((p) => {
+    try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return undefined; }
+  }, os.homedir());
 }
 
 /** Lazy-required so tests (node env, electron absent) never load usage.ts. */
@@ -441,12 +467,26 @@ export class SdkBackend implements ClaudeBackend {
   private readonly _buildChatMcpServer?: (workspace: string) => McpSdkServerConfigWithInstance | undefined;
   private readonly _publishUsage: (data: Record<string, unknown>) => void;
   private readonly _judgeFollowUp: ((finalText: string) => Promise<FollowUpVerdict | null>) | null;
+  /** undefined = not resolved yet (the singleton is fetched on first use). */
+  private _lazyMcp: SdkLazyMcp | null | undefined;
   private idleSweepTimer: ReturnType<typeof setInterval> | null = null;
   /** Epoch ms of the last get_usage control request (all scopes). */
   private lastUsageFetchAt = 0;
   /** Clock seam — tests drive wait deadlines without sleeping. */
   _nowForTest: (() => number) | null = null;
   private _now(): number { return this._nowForTest ? this._nowForTest() : Date.now(); }
+
+  private get lazyMcp(): SdkLazyMcp | null {
+    if (this._lazyMcp === undefined) this._lazyMcp = defaultLazyMcp();
+    return this._lazyMcp;
+  }
+
+  /** The chat scope ended: stop its lazy MCP children. Fire-and-forget. */
+  private _releaseLazyScope(scopeKey: string): void {
+    try {
+      this.lazyMcp?.releaseScope(scopeKey).catch(() => { /* best effort */ });
+    } catch { /* never breaks teardown */ }
+  }
 
   constructor(deps?: SdkBackendDeps) {
     if (deps?.queryFn) {
@@ -470,6 +510,8 @@ export class SdkBackend implements ClaudeBackend {
     } else {
       this._judgeFollowUp = null;
     }
+    if (deps?.lazyMcp !== undefined) this._lazyMcp = deps.lazyMcp;
+    else if (deps?.queryFn !== undefined) this._lazyMcp = null;
     this._startIdleSweep();
   }
 
@@ -853,6 +895,7 @@ export class SdkBackend implements ClaudeBackend {
   setSessionId(projectPath: string, sessionId: string | undefined, scope?: string): void {
     const scopeKey = toScopeKey(projectPath, scope);
     const session = this.sessions.get(scopeKey);
+    const currentId = session ? session.sessionId : this.pendingResume.get(scopeKey);
     if (session) {
       // CLI parity (setSessionIdImpl): a busy scope is left untouched. The
       // renderer calls this on every chat select, so tearing down here killed
@@ -866,6 +909,9 @@ export class SdkBackend implements ClaudeBackend {
       this.sessions.delete(scopeKey);
       this._retireTaskDetails(session);
     }
+    // A different chat in this scope: its lazy MCP children belong to the old
+    // conversation. Re-selecting the same chat keeps them.
+    if ((currentId ?? undefined) !== (sessionId ?? undefined)) this._releaseLazyScope(scopeKey);
     if (sessionId) {
       this.pendingResume.set(scopeKey, sessionId);
     } else {
@@ -978,6 +1024,9 @@ export class SdkBackend implements ClaudeBackend {
       session.query.close();
     }
     this.sessions.clear();
+    try {
+      this.lazyMcp?.releaseAll().catch(() => { /* best effort */ });
+    } catch { /* never breaks shutdown */ }
   }
 
   // ─── Approvals / questions / plan reviews ──────────────────────────────────
@@ -1225,13 +1274,39 @@ export class SdkBackend implements ClaudeBackend {
     // ~/.claude.json servers (minus the disabled list) + installed plugins —
     // the same external surface the CLI path forwards. mcpConfigPath entries
     // are an explicit override, so they win over .claude.json on collision.
+    // Lazy MCP: eligible stdio servers (plugin ones included, via takeover)
+    // become in-process proxies that start the real server on first use.
+    // Policy-restricted setups turn it fully off — no takeover, no wrapping.
     let plugins: SdkPluginConfig[] | undefined;
-    const external = loadExternalMcpForSdk();
+    const lazyMcp = this.lazyMcp;
+    const lazyEnabled = lazyMcp !== null && !lazyMcpBlocked();
+    const alwaysRunningSetting = readSaiSetting('mcpAlwaysRunning');
+    const alwaysRunning: ReadonlySet<string> = new Set(
+      Array.isArray(alwaysRunningSetting) ? alwaysRunningSetting.filter((n): n is string => typeof n === 'string') : [],
+    );
+    const external = loadExternalMcpForSdk(undefined, lazyEnabled ? { alwaysRunning } : undefined);
     const overrideServers = parseUserMcpConfigPaths(
       readSaiSetting('mcpConfigPath'),
       (p) => fs.readFileSync(p, 'utf-8'),
     );
-    const userServers = { ...external.servers, ...overrideServers };
+    let userServers: Record<string, unknown> = { ...external.servers, ...overrideServers };
+    // Exactly once per session, with the complete map: lazify stops any of the
+    // scope's proxies whose server is no longer in it.
+    if (lazyMcp) {
+      try {
+        userServers = lazyMcp.lazify({
+          scopeKey,
+          projectPath,
+          scope: scope ?? 'chat',
+          cwd,
+          alwaysRunning,
+          enabled: lazyEnabled,
+        }, userServers);
+      } catch (err) {
+        // A lazy-MCP bug must never cost the chat its session: run unwrapped.
+        devlog('lazyMcp', 'lazifyFailed', { scopeKey, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     if (Object.keys(userServers).length > 0) {
       mcpServers = { ...userServers as Record<string, McpServerConfig>, ...(mcpServers ?? {}) }; // SAI's `sai` key wins on collision
     }
@@ -2040,6 +2115,7 @@ export class SdkBackend implements ClaudeBackend {
       session.query.close();
       this.sessions.delete(scopeKey);
       this._retireTaskDetails(session);
+      this._releaseLazyScope(scopeKey);
     }
   }
 
@@ -2115,6 +2191,9 @@ export class SdkBackend implements ClaudeBackend {
       // `scope` from the sweep is `_scopeName`, stored as `scope ?? 'chat'`, so the
       // chat scope is the literal string 'chat'; toScopeKey maps both to one key.
       const scopeKey = toScopeKey(projectPath, scope === 'chat' ? undefined : scope);
+      // Even with no live session (e.g. its runtime died) the scope's lazy MCP
+      // children are ours to stop.
+      this._releaseLazyScope(scopeKey);
       const session = this.sessions.get(scopeKey);
       if (!session) return;
       // ⟳ → ⚠ now: the query (and any watcher in it) is about to die.

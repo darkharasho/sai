@@ -3787,4 +3787,118 @@ describe('follow-up judge', () => {
       backend.destroy();
     });
   });
+
 });
+
+describe('lazy MCP wiring', () => {
+  function makeFakeLazy(lazifyImpl?: (ctx: any, servers: Record<string, unknown>) => Record<string, unknown>) {
+    return {
+      lazify: vi.fn(lazifyImpl ?? ((_ctx: any, servers: Record<string, unknown>) => servers)),
+      releaseScope: vi.fn().mockResolvedValue(undefined),
+      releaseAll: vi.fn().mockResolvedValue(undefined),
+    };
+  }
+  function setup(lazyMcp: ReturnType<typeof makeFakeLazy>) {
+    const queries: FakeQuery[] = [];
+    const queryFn = vi.fn((_args: any) => { const q = makeFakeQuery([], { hang: true }); queries.push(q); return q; });
+    const fakeSai = { type: 'sdk', name: 'sai', instance: {} } as any;
+    const backend = new SdkBackend({
+      queryFn: queryFn as any, emit: vi.fn(), resolveClaudePath: () => '/claude',
+      buildChatMcpServer: () => fakeSai, lazyMcp,
+    });
+    return { backend, queryFn, queries, fakeSai };
+  }
+
+  it('lazifies user servers in created sessions', () => {
+    const lazyMcp = makeFakeLazy(() => ({ x: { type: 'sdk', name: 'x', instance: {} } }));
+    const { backend, queryFn, fakeSai } = setup(lazyMcp);
+    backend.getLiveQuery('/p', 's1', { create: true });
+    expect(lazyMcp.lazify).toHaveBeenCalledTimes(1);
+    const ctx = lazyMcp.lazify.mock.calls[0][0];
+    expect(ctx).toMatchObject({ scopeKey: '/p s1', projectPath: '/p', scope: 's1', cwd: '/p', enabled: true });
+    expect(ctx.alwaysRunning).toBeInstanceOf(Set);
+    const opts = queryFn.mock.calls[0][0].options;
+    expect(opts.mcpServers.x.type).toBe('sdk');
+    expect(opts.mcpServers.sai).toBe(fakeSai);
+    backend.destroy();
+  });
+
+  it('passes mcpAlwaysRunning and the default chat scope to lazify', () => {
+    mockReadSaiSetting.mockImplementation((k: string) => (k === 'mcpAlwaysRunning' ? ['keep'] : undefined));
+    try {
+      const lazyMcp = makeFakeLazy();
+      const { backend } = setup(lazyMcp);
+      backend.getLiveQuery('/p', undefined, { create: true });
+      const ctx = lazyMcp.lazify.mock.calls[0][0];
+      expect(ctx.scopeKey).toBe('/p chat');
+      expect(ctx.scope).toBe('chat');
+      expect([...ctx.alwaysRunning]).toEqual(['keep']);
+      backend.destroy();
+    } finally {
+      mockReadSaiSetting.mockReset();
+      mockReadSaiSetting.mockReturnValue(undefined);
+    }
+  });
+
+  it('releases on suspendScope and setSessionId, not on respawn', () => {
+    const lazyMcp = makeFakeLazy();
+    const { backend } = setup(lazyMcp);
+    backend.getLiveQuery('/p', 's1', { create: true });
+    (backend as any).sessions.get('/p s1').sessionId = 'sess-a';
+    backend.markMcpStale('/p', 's1', { restart: true });
+    expect(lazyMcp.lazify).toHaveBeenCalledTimes(2); // respawned
+    expect(lazyMcp.releaseScope).toHaveBeenCalledTimes(0);
+
+    backend.suspendScope('/p', 's1');
+    expect(lazyMcp.releaseScope).toHaveBeenCalledTimes(1);
+    expect(lazyMcp.releaseScope).toHaveBeenLastCalledWith('/p s1');
+
+    backend.getLiveQuery('/p', 's2', { create: true });
+    (backend as any).sessions.get('/p s2').sessionId = 'sess-b';
+    backend.setSessionId('/p', 'sess-b', 's2'); // same chat re-selected
+    expect(lazyMcp.releaseScope).toHaveBeenCalledTimes(1);
+    backend.setSessionId('/p', 'other', 's2');
+    expect(lazyMcp.releaseScope).toHaveBeenCalledTimes(2);
+    expect(lazyMcp.releaseScope).toHaveBeenLastCalledWith('/p s2');
+    backend.destroy();
+  });
+
+  it('releases every scope of a suspended workspace', () => {
+    const lazyMcp = makeFakeLazy();
+    const { backend } = setup(lazyMcp);
+    backend.getLiveQuery('/p', 's1', { create: true });
+    backend.getLiveQuery('/p', 's2', { create: true });
+    backend.getLiveQuery('/q', 's1', { create: true });
+    backend.suspendWorkspace('/p');
+    expect(lazyMcp.releaseScope.mock.calls.map((c) => c[0]).sort()).toEqual(['/p s1', '/p s2']);
+    backend.destroy();
+  });
+
+  it('a throwing lazify falls back to the unwrapped servers', () => {
+    const lazyMcp = makeFakeLazy(() => { throw new Error('bug'); });
+    const { backend, queryFn, fakeSai } = setup(lazyMcp);
+    expect(backend.getLiveQuery('/p', 's1', { create: true })).toBeTruthy();
+    expect(queryFn.mock.calls[0][0].options.mcpServers.sai).toBe(fakeSai);
+    backend.destroy();
+  });
+
+  it('releaseAll on destroy', () => {
+    const lazyMcp = makeFakeLazy();
+    const { backend } = setup(lazyMcp);
+    backend.getLiveQuery('/p', 's1', { create: true });
+    backend.destroy();
+    expect(lazyMcp.releaseAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('a rejected release never throws out of the teardown path', async () => {
+    const lazyMcp = makeFakeLazy();
+    lazyMcp.releaseScope.mockRejectedValue(new Error('boom'));
+    lazyMcp.releaseAll.mockRejectedValue(new Error('boom'));
+    const { backend } = setup(lazyMcp);
+    backend.getLiveQuery('/p', 's1', { create: true });
+    expect(() => backend.suspendScope('/p', 's1')).not.toThrow();
+    expect(() => backend.destroy()).not.toThrow();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+});
+

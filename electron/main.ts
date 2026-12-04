@@ -78,6 +78,7 @@ import { registerTerminalHandlers, destroyAllTerminals, listTerminalPids } from 
 import { registerClaudeHandlers, refreshClaudeSlashCommands, destroyClaude, setRemoteCeiling, getRemoteCeiling, setRemoteBus, setSubprocessMemoryCapMB, emitChatMessage, setChatLog } from './services/claude';
 import { initSudoService, lockSudo } from './services/sudo';
 import { getClaudeBackend, listClaudeLiveScopes } from './services/claudeBackend';
+import { getLazyMcpRegistry } from './services/lazyMcp';
 import { ChatLogStore } from './services/chatlog/store';
 import { ChatLogService, liveChatIds, realPath, registerUnavailableChatLogIpc } from './services/chatlog/service';
 import { ChatCommands, type ChatCommand } from './services/chatlog/commands';
@@ -1804,6 +1805,8 @@ app.on('before-quit', (e) => {
   try { lockSudo(); } catch { /* noop */ }
   // Never leave SAI's processes SIGSTOPped behind us.
   try { loadGuard?.stop(); } catch { /* noop */ }
+  // Lazy MCP children run in their own process groups — stop them (SIGTERM goes out synchronously).
+  try { void getLazyMcpRegistry().releaseAll().catch(() => { /* noop */ }); } catch { /* noop */ }
   // Flush buffered chat-log deltas and the index.
   try { chatLogStore?.close(); } catch (err) { console.error('[chatlog] close failed:', err); }
   // Synchronously release the remote bridge port before Electron exits.
