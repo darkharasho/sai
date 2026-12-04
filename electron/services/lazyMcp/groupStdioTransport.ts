@@ -46,6 +46,8 @@ export class GroupStdioTransport implements Transport {
   private readBuffer = new ReadBuffer();
   private exited: Promise<void> | null = null;
   private closedFired = false;
+  /** The in-flight close; a second caller waits on it instead of returning early. */
+  private closing: Promise<void> | null = null;
 
   constructor(private readonly opts: GroupStdioOptions) {}
 
@@ -106,12 +108,19 @@ export class GroupStdioTransport implements Transport {
    * Stop the server and everything in its process group. Resolves only once the
    * whole group is gone (POSIX): SIGTERM, wait up to the grace period for the
    * group to empty, then SIGKILL and wait briefly more. Never throws.
+   * Concurrent callers all get the same promise.
    */
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
     const c = this.child;
-    if (!c) return;
+    if (!c) return Promise.resolve();
     this.child = null;
     this.readBuffer.clear();
+    this.closing = this.closeChild(c);
+    return this.closing;
+  }
+
+  private async closeChild(c: ChildProcess): Promise<void> {
     try {
       try { c.stdin?.end(); } catch { /* already closed */ }
       const exited = this.exited ?? Promise.resolve();

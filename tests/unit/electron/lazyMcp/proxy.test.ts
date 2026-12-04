@@ -53,7 +53,7 @@ interface Setup {
   proxy: LazyMcpProxy;
 }
 
-function setup(opts: { tools?: string[]; cacheTools?: string[]; env?: Record<string, string>; instructions?: string; idleMs?: number; startTimeoutMs?: number; onState?: (s: string) => void } = {}): Setup {
+function setup(opts: { tools?: string[]; cacheTools?: string[]; env?: Record<string, string>; baseEnv?: Record<string, string | undefined>; instructions?: string; idleMs?: number; startTimeoutMs?: number; onState?: (s: string) => void; onClosing?: (p: Promise<void>) => void } = {}): Setup {
   const dir = mkdir();
   const log = path.join(dir, 'spawn.log');
   const tools = opts.tools ?? ['echo'];
@@ -66,11 +66,13 @@ function setup(opts: { tools?: string[]; cacheTools?: string[]; env?: Record<str
     name: 'echo-server',
     entry,
     cwd: dir,
+    baseEnv: opts.baseEnv ?? process.env,
     cache: cacheFor(opts.cacheTools ?? tools, opts.instructions),
     cacheDir: dir,
     idleMs: opts.idleMs,
     startTimeoutMs: opts.startTimeoutMs,
     onState: opts.onState,
+    onClosing: opts.onClosing,
   });
   proxies.push(proxy);
   return { dir, log, entry, proxy };
@@ -227,5 +229,72 @@ describe('LazyMcpProxy', () => {
     expect(await waitDead(pid)).toBe(true);
     await client.callTool({ name: 'echo', arguments: {} });
     expect(spawnedPids(log)).toHaveLength(2);
+  });
+
+  it('child env is the base env with the entry env on top', async () => {
+    const { proxy } = setup({ tools: ['env'], baseEnv: { ...process.env, FROM_BASE: 'base', BOTH: 'base' }, env: { BOTH: 'entry' } });
+    const client = await connect(proxy);
+    expect(textOf(await client.callTool({ name: 'env', arguments: { key: 'FROM_BASE' } }))).toBe('base');
+    expect(textOf(await client.callTool({ name: 'env', arguments: { key: 'BOTH' } }))).toBe('entry');
+  });
+
+  it.skipIf(process.platform === 'win32')('a stop during an in-flight idle stop waits for the group to be gone', async () => {
+    const pidfile = path.join(mkdir(), 'gc.pid');
+    const { proxy } = setup({ env: { FAKE_GRANDCHILD_PIDFILE: pidfile, FAKE_GRANDCHILD_IGNORE_TERM: '1' } });
+    const client = await connect(proxy);
+    await client.callTool({ name: 'echo', arguments: {} });
+    expect(await waitFor(() => fs.existsSync(pidfile) && fs.readFileSync(pidfile, 'utf8').length > 0)).toBe(true);
+    const gc = Number(fs.readFileSync(pidfile, 'utf8'));
+    const idle = proxy.stop('idle');
+    await proxy.stop('teardown');
+    expect(alive(gc)).toBe(false);
+    await idle;
+  }, 10_000);
+
+  it('reports every child close through onClosing (stop, idle, child exit)', async () => {
+    const closing: Promise<void>[] = [];
+    const { proxy } = setup({ tools: ['echo', 'crash'], idleMs: 100, onClosing: (p) => closing.push(p) });
+    const client = await connect(proxy);
+    await client.callTool({ name: 'echo', arguments: {} });
+    expect(await waitFor(() => proxy.state === 'sleeping', 3000)).toBe(true); // idle stop
+    expect(closing).toHaveLength(1);
+    await expect(client.callTool({ name: 'crash', arguments: {} })).rejects.toThrow();
+    expect(await waitFor(() => closing.length === 2)).toBe(true); // child-exit sweep
+    await client.callTool({ name: 'echo', arguments: {} });
+    await proxy.restart();
+    expect(closing).toHaveLength(3);
+    await Promise.all(closing);
+  });
+
+  for (const reason of ['teardown', 'removed', 'replaced']) {
+    it(`after stop('${reason}') requests fail instead of starting an unowned child`, async () => {
+      const { proxy, log } = setup();
+      const client = await connect(proxy);
+      await client.callTool({ name: 'echo', arguments: {} });
+      await proxy.stop(reason);
+      await expect(client.callTool({ name: 'echo', arguments: {} })).rejects.toThrow('echo-server was released; start a new session');
+      expect(spawnedPids(log)).toHaveLength(1);
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['echo']); // lists still served
+      expect(proxy.state).toBe('sleeping');
+    });
+  }
+
+  it('a never-started proxy is disposed by teardown too', async () => {
+    const { proxy, log } = setup();
+    const client = await connect(proxy);
+    await proxy.stop('teardown');
+    await expect(client.callTool({ name: 'echo', arguments: {} })).rejects.toThrow(/was released/);
+    expect(spawnedPids(log)).toHaveLength(0);
+  });
+
+  it('idle and restart stops do not dispose', async () => {
+    const { proxy, log } = setup();
+    const client = await connect(proxy);
+    await client.callTool({ name: 'echo', arguments: {} });
+    await proxy.stop('idle');
+    await client.callTool({ name: 'echo', arguments: {} });
+    await proxy.restart();
+    await client.callTool({ name: 'echo', arguments: {} });
+    expect(spawnedPids(log)).toHaveLength(3);
   });
 });

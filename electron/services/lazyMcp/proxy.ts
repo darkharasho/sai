@@ -12,7 +12,7 @@ import {
   type Progress,
 } from '@modelcontextprotocol/sdk/types.js';
 import { GroupStdioTransport } from './groupStdioTransport';
-import { cacheKeyFor, fetchServerSnapshot, writeCache, type CachedServer, type ListMethod, type StdioEntry } from './cache';
+import { cacheKeyFor, childEnv, fetchServerSnapshot, writeCache, type CachedServer, type ListMethod, type StdioEntry } from './cache';
 import { devlog } from '../devlog';
 
 export type LazyState = 'sleeping' | 'starting' | 'running';
@@ -21,12 +21,19 @@ export interface LazyMcpProxyOptions {
   name: string;
   entry: StdioEntry;
   cwd: string;
+  /** The session's spawn env (scope-tagged); the entry's env goes on top. */
+  baseEnv: Record<string, string | undefined>;
   cache: CachedServer;
   cacheDir: string;
   idleMs?: number;
   startTimeoutMs?: number;
   onState?: (s: LazyState) => void;
+  /** Called with every child close (stop, idle stop, failed start, exit sweep); resolves once the group is gone. */
+  onClosing?: (closing: Promise<void>) => void;
 }
+
+/** Stops after which this proxy belongs to no session: it must never start a child again. */
+const DISPOSING_REASONS = new Set(['teardown', 'removed', 'replaced']);
 
 const LIST_METHODS: ListMethod[] = ['tools/list', 'prompts/list', 'resources/list', 'resources/templates/list'];
 const LIST_CAPABILITY: Record<ListMethod, string> = {
@@ -85,6 +92,9 @@ export class LazyMcpProxy {
   private idleTimer: NodeJS.Timeout | null = null;
   private refreshChain: Promise<void> = Promise.resolve();
   private _state: LazyState = 'sleeping';
+  /** Child closes still in flight (stop() with no child waits on these). */
+  private readonly closes = new Set<Promise<void>>();
+  private disposed = false;
 
   constructor(private readonly opts: LazyMcpProxyOptions) {
     this.fingerprint = cacheKeyFor(opts.entry);
@@ -95,6 +105,10 @@ export class LazyMcpProxy {
 
   get state(): LazyState {
     return this._state;
+  }
+
+  get cwd(): string {
+    return this.opts.cwd;
   }
 
   /** A fresh in-process server per call (one per SDK session); all of them share this proxy's child. */
@@ -115,16 +129,35 @@ export class LazyMcpProxy {
     return { type: 'sdk', name: this.opts.name, instance: mcp };
   }
 
+  /**
+   * Stops the child (if any) and resolves once every in-flight close of this
+   * proxy is done — so a second stop during an idle stop still waits for it.
+   * 'teardown' / 'removed' / 'replaced' also dispose the proxy.
+   */
   async stop(reason: string): Promise<void> {
+    if (DISPOSING_REASONS.has(reason)) this.disposed = true;
     const gen = this.gen;
-    if (!gen) return;
-    this.gen = null;
-    this.clearIdle();
-    gen.closedError ??= new Error(`MCP server stopped: ${reason}`);
-    gen.abort(new Error(`stopped (${reason})`));
-    devlog('lazyMcp', reason === 'idle' ? 'idleStop' : 'teardown', { name: this.opts.name, reason, pid: gen.transport.pid });
-    this.setState('sleeping');
-    await gen.transport.close();
+    if (gen) {
+      this.gen = null;
+      this.clearIdle();
+      gen.closedError ??= new Error(`MCP server stopped: ${reason}`);
+      gen.abort(new Error(`stopped (${reason})`));
+      devlog('lazyMcp', reason === 'idle' ? 'idleStop' : 'teardown', { name: this.opts.name, reason, pid: gen.transport.pid });
+      this.setState('sleeping');
+      this.closeTransport(gen.transport);
+    }
+    await Promise.all([...this.closes]);
+  }
+
+  /** Close a child's transport, tracked until the group is gone and reported through onClosing. */
+  private closeTransport(transport: GroupStdioTransport): Promise<void> {
+    const closing = transport.close();
+    if (!this.closes.has(closing)) {
+      this.closes.add(closing);
+      closing.finally(() => this.closes.delete(closing)).catch(() => {});
+      this.opts.onClosing?.(closing);
+    }
+    return closing;
   }
 
   /** Stops the child; the next request starts a fresh one. */
@@ -141,6 +174,8 @@ export class LazyMcpProxy {
   private async handleRequest(request: JSONRPCRequest, extra: { signal: AbortSignal; sendNotification: (n: any) => Promise<void> }): Promise<unknown> {
     const method = request.method as ListMethod;
     if (LIST_METHODS.includes(method)) return this.answerList(method, request.params);
+    // A still-connected instance of a released proxy: starting a child here would leave it unowned.
+    if (this.disposed) throw new McpError(ErrorCode.InternalError, `${this.opts.name} was released; start a new session`);
     this.inFlight++;
     this.clearIdle();
     let gen: Generation | null = null;
@@ -184,7 +219,7 @@ export class LazyMcpProxy {
     const transport = new GroupStdioTransport({
       command: entry.command,
       args: entry.args,
-      env: { ...(process.env as Record<string, string>), ...(entry.env ?? {}) },
+      env: childEnv(this.opts.baseEnv, entry.env),
       cwd,
     });
     const client = new Client({ name: 'sai-lazy-mcp', version: '1' }, { capabilities: { roots: {} } });
@@ -222,7 +257,7 @@ export class LazyMcpProxy {
           this.setState('sleeping');
         }
         devlog('lazyMcp', 'startFailed', { name, ms: Date.now() - started, error: msg });
-        await transport.close();
+        await this.closeTransport(transport);
         throw new Error(`${name} failed to start: ${msg}`);
       },
     ).finally(() => clearTimeout(timer));
@@ -237,7 +272,7 @@ export class LazyMcpProxy {
     devlog('lazyMcp', 'childExit', { name: this.opts.name, pid: gen.transport.pid });
     this.setState('sleeping');
     // The leader is gone; sweep the group in case it left grandchildren behind.
-    gen.transport.close().catch(() => {});
+    this.closeTransport(gen.transport);
   }
 
   private onChildNotification(gen: Generation, n: Notification): void {

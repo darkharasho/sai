@@ -147,6 +147,36 @@ describe('collectPluginSdkConfigs', () => {
       expect(e.env).toEqual({ D: '/plugins/p/d', CLAUDE_PLUGIN_ROOT: '/plugins/p' });
     });
 
+    it('takes over a plugin whose only placeholder is CLAUDE_PLUGIN_ROOT', () => {
+      const { plugins } = collectPluginSdkConfigs(inst, {}, {}, HOME,
+        mk({ s: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/srv.js'] } }), lazy);
+      expect((plugins[0] as any).skipMcpDiscovery).toBe(true);
+    });
+
+    it('no takeover when the stdio server uses ${CLAUDE_PLUGIN_DATA}', () => {
+      const { plugins, servers } = collectPluginSdkConfigs(inst, {}, {}, HOME,
+        mk({ s: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/srv.js'], env: { DATA: '${CLAUDE_PLUGIN_DATA}' } } }), lazy);
+      expect(plugins).toEqual([{ type: 'local', path: '/plugins/p' }]);
+      expect(servers).toEqual({});
+    });
+
+    it('no takeover when the stdio server uses ${user_config.*} or ${VAR}', () => {
+      for (const s of [
+        { command: 'node', args: ['--key=${user_config.api_key}'] },
+        { command: 'node', env: { K: '${API_KEY}' } },
+      ]) {
+        const { plugins } = collectPluginSdkConfigs(inst, {}, {}, HOME, mk({ s }), lazy);
+        expect(plugins).toEqual([{ type: 'local', path: '/plugins/p' }]);
+      }
+    });
+
+    it('no takeover when a sibling server needs plugin-only expansion, even if another is eligible', () => {
+      const { plugins, servers } = collectPluginSdkConfigs(inst, {}, {}, HOME,
+        mk({ ok: { command: 'npx' }, data: { command: 'node', env: { D: '${CLAUDE_PLUGIN_DATA}/x' } } }), lazy);
+      expect(plugins).toEqual([{ type: 'local', path: '/plugins/p' }]);
+      expect(servers).toEqual({});
+    });
+
     it('expands CLAUDE_PLUGIN_ROOT on the partial-disable path too', () => {
       const config: ClaudeJsonConfig = { projects: { [HOME]: { disabledMcpServers: ['plugin:p:x'] } } };
       const { servers } = collectPluginSdkConfigs(inst, {}, config, HOME,

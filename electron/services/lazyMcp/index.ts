@@ -8,7 +8,10 @@ export type { LazyState } from './proxy';
 
 let registry: LazyMcpRegistry | null = null;
 
-/** Process-wide registry. This module imports electron's `app`; the cache dir is only resolved on first call. */
+/**
+ * Process-wide registry. Importing this module loads electron (`app`, and devlog via
+ * the registry); `app.getPath('userData')` is only called on the first call.
+ */
 export function getLazyMcpRegistry(): LazyMcpRegistry {
   registry ??= new LazyMcpRegistry({ cacheDir: path.join(app.getPath('userData'), 'mcp-cache') });
   return registry;

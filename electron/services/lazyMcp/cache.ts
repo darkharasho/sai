@@ -32,6 +32,13 @@ export function cacheKeyFor(entry: StdioEntry): string {
   return sha(JSON.stringify([entry.command, entry.args ?? [], keys, valuesHash])).slice(0, 16);
 }
 
+/** The server's env: the session's spawn env with the entry's own env on top (undefined values dropped). */
+export function childEnv(base: Record<string, string | undefined>, entryEnv: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(base)) if (v !== undefined) out[k] = v;
+  return Object.assign(out, entryEnv ?? {});
+}
+
 const fileFor = (dir: string, key: string) => path.join(dir, `${key}.json`);
 
 export function readCache(dir: string, key: string): CachedServer | null {
@@ -104,16 +111,29 @@ export async function fetchServerSnapshot(client: Client): Promise<CachedServer>
 
 const inflight = new Map<string, Promise<CachedServer | null>>();
 
-export function ensureProbe(dir: string, entry: StdioEntry, cwd: string, timeoutMs = 30_000): Promise<CachedServer | null> {
+/**
+ * Starts the server once to fill its cache. `baseEnv` is the env the server runs on
+ * (SAI's spawn env, not scope-tagged: one probe may serve several chats); it never
+ * affects the cache key.
+ */
+export function ensureProbe(
+  dir: string,
+  entry: StdioEntry,
+  cwd: string,
+  timeoutMs = 30_000,
+  baseEnv: Record<string, string | undefined> = process.env,
+): Promise<CachedServer | null> {
   const key = cacheKeyFor(entry);
   const existing = inflight.get(key);
   if (existing) return existing;
-  const p = runProbe(dir, key, entry, cwd, timeoutMs).finally(() => inflight.delete(key));
+  const p = runProbe(dir, key, entry, cwd, timeoutMs, baseEnv).finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
 }
 
-async function runProbe(dir: string, key: string, entry: StdioEntry, cwd: string, timeoutMs: number): Promise<CachedServer | null> {
+async function runProbe(
+  dir: string, key: string, entry: StdioEntry, cwd: string, timeoutMs: number, baseEnv: Record<string, string | undefined>,
+): Promise<CachedServer | null> {
   const started = Date.now();
   let transport: GroupStdioTransport | null = null;
   let timer: NodeJS.Timeout | undefined;
@@ -121,7 +141,7 @@ async function runProbe(dir: string, key: string, entry: StdioEntry, cwd: string
     transport = new GroupStdioTransport({
       command: entry.command,
       args: entry.args,
-      env: { ...(process.env as Record<string, string>), ...(entry.env ?? {}) },
+      env: childEnv(baseEnv, entry.env),
       cwd,
     });
     // Client doesn't expose the negotiated version; it hands it to the transport after initialize.

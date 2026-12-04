@@ -3823,6 +3823,21 @@ describe('lazy MCP wiring', () => {
     backend.destroy();
   });
 
+  it('gives lazify the session spawn env (scope-tagged) and an untagged probe env', () => {
+    const lazyMcp = makeFakeLazy();
+    const { backend, queryFn } = setup(lazyMcp);
+    backend.getLiveQuery('/p', 's1', { create: true });
+    const ctx = lazyMcp.lazify.mock.calls[0][0];
+    const sessionEnv = queryFn.mock.calls[0][0].options.env;
+    expect(ctx.baseEnv).toEqual(sessionEnv);
+    expect(ctx.baseEnv.PATH).toBe('/enriched/bin');
+    expect(ctx.baseEnv.NODE_OPTIONS).toBe('--max-old-space-size=1024');
+    expect(parseScopeTag(ctx.baseEnv.SAI_LOAD_SCOPE)).toMatchObject({ provider: 'claude', projectPath: '/p', scope: 's1' });
+    expect(ctx.probeEnv.PATH).toBe('/enriched/bin');
+    expect(ctx.probeEnv.SAI_LOAD_SCOPE).toBeUndefined();
+    backend.destroy();
+  });
+
   it('passes mcpAlwaysRunning and the default chat scope to lazify', () => {
     mockReadSaiSetting.mockImplementation((k: string) => (k === 'mcpAlwaysRunning' ? ['keep'] : undefined));
     try {

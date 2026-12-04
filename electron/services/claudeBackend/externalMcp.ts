@@ -72,6 +72,9 @@ function normalizeServerEntry(entry: McpConfigEntry): Record<string, unknown> {
  * Plugin servers normally get ${CLAUDE_PLUGIN_ROOT} expanded by the CLI; once SAI
  * owns them it must do the same. Stdio entries only; remote entries pass through.
  */
+/** Placeholders only the CLI's plugin loader expands (not plain mcpServers entries). */
+const PLUGIN_ONLY_PLACEHOLDER = /\$\{(CLAUDE_PLUGIN_DATA|user_config\.)/;
+
 function expandPluginRoot(entry: Record<string, unknown>, installPath: string): Record<string, unknown> {
   if (typeof entry.command !== 'string') return entry;
   const sub = (v: string) => v.split('${CLAUDE_PLUGIN_ROOT}').join(installPath);
@@ -148,9 +151,16 @@ export function collectPluginSdkConfigs(
       const names = Object.keys(pluginServers);
       const disabledHere = names.filter((n) => disabled.has(`plugin:${pluginShort}:${n}`));
 
-      const takeOver = !!lazy && names.some((n) => (
-        !disabled.has(`plugin:${pluginShort}:${n}`)
-        && isLazyEligible(`plugin:${pluginShort}:${n}`, normalizeServerEntry(pluginServers[n]), lazy.alwaysRunning)
+      // Decide on the entries as SAI would hand them over (CLAUDE_PLUGIN_ROOT expanded).
+      // Taking over also moves the plugin's OTHER servers to plain mcpServers, where the
+      // CLI no longer expands plugin-only placeholders — so any enabled server that
+      // needs ${CLAUDE_PLUGIN_DATA} / ${user_config.*} keeps the plugin on native loading.
+      const enabledExpanded = names
+        .filter((n) => !disabled.has(`plugin:${pluginShort}:${n}`))
+        .map((n) => [n, expandPluginRoot(normalizeServerEntry(pluginServers[n]), inst.installPath)] as const);
+      const needsPluginExpansion = enabledExpanded.some(([, e]) => PLUGIN_ONLY_PLACEHOLDER.test(JSON.stringify(e)));
+      const takeOver = !!lazy && !needsPluginExpansion && enabledExpanded.some(([n, e]) => (
+        isLazyEligible(`plugin:${pluginShort}:${n}`, e, lazy.alwaysRunning)
       ));
 
       if (disabledHere.length === 0 && !takeOver) {

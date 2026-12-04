@@ -1806,14 +1806,15 @@ app.on('before-quit', (e) => {
   // Never leave SAI's processes SIGSTOPped behind us.
   try { loadGuard?.stop(); } catch { /* noop */ }
   // Lazy MCP children run in their own process groups — stop them. SIGTERM goes
-  // out synchronously; when a child is up, quit waits (capped, below) so the 3 s
-  // SIGKILL escalation can still reach a server that ignores SIGTERM.
+  // out synchronously; while a child is up OR any earlier stop is still closing
+  // (window-close destroyClaude, idle stop, chat release, …), quit waits (capped,
+  // below) so the 3 s SIGKILL escalation can still reach a server that ignores
+  // SIGTERM. settled() covers every stop path, not just this releaseAll.
   let lazyRelease: Promise<void> | null = null;
   try {
     const lazyMcp = getLazyMcpRegistry();
-    const live = lazyMcp.hasLiveChildren();
-    const released = lazyMcp.releaseAll().catch(() => { /* noop */ });
-    if (live) lazyRelease = released;
+    lazyMcp.releaseAll().catch(() => { /* noop */ });
+    if (lazyMcp.hasLiveChildren()) lazyRelease = lazyMcp.settled();
   } catch { /* noop */ }
   // Flush buffered chat-log deltas and the index.
   try { chatLogStore?.close(); } catch (err) { console.error('[chatlog] close failed:', err); }

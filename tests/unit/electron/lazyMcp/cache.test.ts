@@ -113,4 +113,15 @@ describe('ensureProbe', () => {
     expect(await ensureProbe(dir, entry, dir)).toBeNull();
     expect(fs.existsSync(path.join(dir, `${cacheKeyFor(entry)}.json`))).toBe(false);
   });
+
+  it('runs the probe on the given base env, entry env on top, without changing the key', async () => {
+    const dir = mkdir();
+    const entry = fixtureEntry({ FAKE_TOOLS: 'echo' });
+    const base = { ...process.env, FAKE_INSTRUCTIONS: 'from-base', FAKE_TOOLS: 'ignored' };
+    expect(await ensureProbe(dir, entry, dir, 30_000, base)).not.toBeNull();
+    const cached = readCache(dir, cacheKeyFor(entry))!;
+    expect(cached.initialize.instructions).toBe('from-base');
+    expect((cached.lists['tools/list'] as any).tools.map((t: any) => t.name)).toEqual(['echo']);
+  });
 });
+

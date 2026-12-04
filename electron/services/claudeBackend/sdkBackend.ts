@@ -420,7 +420,11 @@ export interface SdkBackendDeps {
 
 type SdkLazyMcp = Pick<LazyMcpRegistry, 'lazify' | 'releaseScope' | 'releaseProject' | 'releaseAll'>;
 
-/** Lazy-required so importing sdkBackend never loads electron (lazyMcp/index). */
+/**
+ * Lazy-required: lazyMcp/index builds the process-wide registry from electron's
+ * `app.getPath('userData')`, so it is only loaded when a session needs it; where
+ * that fails (tests without electron) lazy MCP is simply off.
+ */
 function defaultLazyMcp(): SdkLazyMcp | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -1290,6 +1294,13 @@ export class SdkBackend implements ClaudeBackend {
       (p) => fs.readFileSync(p, 'utf-8'),
     );
     let userServers: Record<string, unknown> = { ...external.servers, ...overrideServers };
+    const effectiveScope = scope ?? 'chat';
+    // One spawn env for the session and its lazily-started MCP servers (the
+    // CLI would have handed its own env to those servers): enriched PATH,
+    // NODE_OPTIONS cap, SUDO_ASKPASS and the load-guard scope tag. Probes are
+    // shared across chats, so they get the env without the tag.
+    const probeEnv = spawnEnv() as Record<string, string | undefined>;
+    const sessionEnv = withScopeTag(probeEnv, { provider: 'claude', projectPath, scope: effectiveScope });
     // Exactly once per session, with the complete map: lazify stops any of the
     // scope's proxies whose server is no longer in it.
     if (lazyMcp) {
@@ -1297,10 +1308,12 @@ export class SdkBackend implements ClaudeBackend {
         userServers = lazyMcp.lazify({
           scopeKey,
           projectPath,
-          scope: scope ?? 'chat',
+          scope: effectiveScope,
           cwd,
           alwaysRunning,
           enabled: lazyEnabled,
+          baseEnv: sessionEnv,
+          probeEnv,
         }, userServers);
       } catch (err) {
         // A lazy-MCP bug must never cost the chat its session: run unwrapped.
@@ -1313,8 +1326,6 @@ export class SdkBackend implements ClaudeBackend {
     if (external.plugins.length > 0) {
       plugins = external.plugins;
     }
-
-    const effectiveScope = scope ?? 'chat';
 
     // Stop hook: stash the runtime's in-flight background-task ledger so the
     // result-frame wait classification can tell "done" from "paused waiting
@@ -1356,7 +1367,7 @@ export class SdkBackend implements ClaudeBackend {
       canUseTool,
       mcpServers,
       plugins,
-      env: withScopeTag(spawnEnv() as Record<string, string | undefined>, { provider: 'claude', projectPath, scope: effectiveScope }),
+      env: sessionEnv,
       stderr: (data: string) => {
         const text = data.toString().trim();
         if (text) {

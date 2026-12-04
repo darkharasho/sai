@@ -65,6 +65,22 @@ describe('GroupStdioTransport', () => {
     expect(Date.now() - started).toBeLessThan(4000); // within the quit cap
   }, 10_000);
 
+  it.skipIf(process.platform === 'win32')('a second concurrent close waits for the first to finish', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gst-'));
+    tmpDirs.push(dir);
+    const pidfile = path.join(dir, 'grand.pid');
+    const t = mk({ FAKE_GRANDCHILD_PIDFILE: pidfile, FAKE_GRANDCHILD_IGNORE_TERM: '1' });
+    const client = new Client({ name: 't', version: '1' });
+    await client.connect(t);
+    await new Promise<void>((r) => { const i = setInterval(() => { if (fs.existsSync(pidfile) && fs.readFileSync(pidfile, 'utf8')) { clearInterval(i); r(); } }, 20); });
+    const grand = Number(fs.readFileSync(pidfile, 'utf8'));
+    const first = t.close();
+    const second = t.close();
+    await second;
+    expect(alive(grand)).toBe(false);
+    await first;
+  }, 10_000);
+
   it('onclose fires when the child exits', async () => {
     const t = mk({ FAKE_TOOLS: 'echo,crash' });
     const client = new Client({ name: 't', version: '1' });

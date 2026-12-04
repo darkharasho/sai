@@ -4,6 +4,7 @@
 //      FAKE_GRANDCHILD_IGNORE_TERM=1 (the grandchild ignores SIGTERM),
 //      FAKE_SPAWN_LOG, FAKE_ASK_ROOTS, FAKE_RESOURCES (advertise resources, implement
 //      resources/list but NOT resources/templates/list), FAKE_PAGE_SIZE (paginate tools/list), FAKE_TOOLS_LIST_ERROR (tools/list fails with -32603)
+// Tools: echo, crash, slow {ms}, roots (with FAKE_ASK_ROOTS), env {key} (returns process.env[key] or '')
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
@@ -36,6 +37,7 @@ async function callTool(id, name, args) {
     await new Promise((r) => setTimeout(r, Number(args?.ms) || 0));
     return reply(id, { content: [{ type: 'text', text: 'slow done' }] });
   }
+  if (name === 'env') return reply(id, { content: [{ type: 'text', text: String(env[args?.key] ?? '') }] });
   if (name === 'roots' && env.FAKE_ASK_ROOTS === '1') {
     const rid = `srv-${++serverSeq}`;
     serverPending.set(rid, (res) => reply(id, { content: [{ type: 'text', text: JSON.stringify(res.result ?? res.error) }] }));

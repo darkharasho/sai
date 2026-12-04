@@ -19,7 +19,14 @@ export interface LazifyContext {
   cwd: string;
   alwaysRunning: ReadonlySet<string>;
   enabled: boolean;
+  /** The env the session itself spawns with (scope-tagged); proxied servers run on it, entry env on top. */
+  baseEnv: Record<string, string | undefined>;
+  /** The same spawn env without the scope tag, for cache probes (shared by every chat). */
+  probeEnv: Record<string, string | undefined>;
 }
+
+/** After a failed probe, don't probe the same server again for this long. */
+const PROBE_BACKOFF_MS = 10 * 60_000;
 
 interface ScopeEntry {
   projectPath: string;
@@ -33,11 +40,53 @@ export class LazyMcpRegistry {
   private onState: LazyStateCallback | undefined;
   private readonly cacheDir: string;
   private readonly probe: typeof ensureProbe;
+  private readonly now: () => number;
+  /** Cache key → when its last probe failed (in memory: a restart retries at once). */
+  private readonly probeFailedAt = new Map<string, number>();
+  /** Every child close still in flight, from any stop path; quit waits on these. */
+  private readonly closing = new Set<Promise<void>>();
 
-  constructor(opts: { cacheDir: string; onState?: LazyStateCallback; probe?: typeof ensureProbe }) {
+  constructor(opts: { cacheDir: string; onState?: LazyStateCallback; probe?: typeof ensureProbe; now?: () => number }) {
     this.cacheDir = opts.cacheDir;
     this.onState = opts.onState;
     this.probe = opts.probe ?? ensureProbe;
+    this.now = opts.now ?? Date.now;
+  }
+
+  private track(p: Promise<unknown>): void {
+    const settled = p.then(() => {}, () => {});
+    this.closing.add(settled);
+    settled.finally(() => this.closing.delete(settled));
+  }
+
+  /** Resolves once every stop/close started so far (and any started meanwhile) has finished. */
+  async settled(): Promise<void> {
+    while (this.closing.size) await Promise.all([...this.closing]);
+  }
+
+  private startProbe(key: string, entry: Parameters<typeof ensureProbe>[1], ctx: LazifyContext): void {
+    const failedAt = this.probeFailedAt.get(key);
+    if (failedAt !== undefined && this.now() - failedAt < PROBE_BACKOFF_MS) {
+      devlog('lazyMcp', 'probeBackoff', { key });
+      return;
+    }
+    this.probeFailedAt.delete(key);
+    let p: Promise<unknown>;
+    try {
+      p = this.probe(this.cacheDir, entry, ctx.cwd, undefined, ctx.probeEnv);
+    } catch {
+      p = Promise.resolve(null);
+    }
+    p.then(
+      (res) => { if (!res) this.probeFailedAt.set(key, this.now()); },
+      () => { this.probeFailedAt.set(key, this.now()); },
+    );
+  }
+
+  private stopProxy(proxy: LazyMcpProxy, reason: string): Promise<void> {
+    const p = proxy.stop(reason).catch(() => {});
+    this.track(p);
+    return p;
   }
 
   setOnState(cb: LazyStateCallback | null): void {
@@ -61,13 +110,14 @@ export class LazyMcpRegistry {
         const cache = readCache(this.cacheDir, key);
         if (!cache) {
           devlog('lazyMcp', 'cacheMiss', { name, key });
-          this.probe(this.cacheDir, entry, ctx.cwd).catch(() => {});
+          this.startProbe(key, entry, ctx);
           continue;
         }
         devlog('lazyMcp', 'cacheHit', { name, key });
         let proxy = held.get(name);
-        if (proxy && proxy.fingerprint !== key) {
-          proxy.stop('replaced').catch(() => {});
+        // A new command/args/env, or a new session cwd (the child and its roots live there): replace.
+        if (proxy && (proxy.fingerprint !== key || proxy.cwd !== ctx.cwd)) {
+          this.stopProxy(proxy, 'replaced');
           held.delete(name);
           proxy = undefined;
         }
@@ -77,9 +127,11 @@ export class LazyMcpRegistry {
             name,
             entry,
             cwd: ctx.cwd,
+            baseEnv: ctx.baseEnv,
             cache,
             cacheDir: this.cacheDir,
             onState: (s) => this.onState?.(projectPath, scopeName, name, s),
+            onClosing: (p) => this.track(p),
           });
           held.set(name, proxy);
         }
@@ -91,7 +143,7 @@ export class LazyMcpRegistry {
     for (const [name, proxy] of [...held]) {
       if (kept.has(name)) continue;
       held.delete(name);
-      proxy.stop(name in servers ? 'replaced' : 'removed').catch(() => {});
+      this.stopProxy(proxy, name in servers ? 'replaced' : 'removed');
     }
     return out;
   }
@@ -100,7 +152,7 @@ export class LazyMcpRegistry {
     const scope = this.scopes.get(scopeKey);
     if (!scope) return;
     this.scopes.delete(scopeKey);
-    await Promise.all([...scope.proxies.values()].map((p) => p.stop('teardown').catch(() => {})));
+    await Promise.all([...scope.proxies.values()].map((p) => this.stopProxy(p, 'teardown')));
   }
 
   async releaseAll(): Promise<void> {
@@ -114,8 +166,9 @@ export class LazyMcpRegistry {
     await Promise.all(keys.map((k) => this.releaseScope(k)));
   }
 
-  /** True while any proxy has a child starting or running (quit waits only then). */
+  /** True while any proxy has a child starting or running, or any stop/close is still in flight (quit waits only then). */
   hasLiveChildren(): boolean {
+    if (this.closing.size) return true;
     for (const s of this.scopes.values()) {
       for (const p of s.proxies.values()) if (p.state !== 'sleeping') return true;
     }
