@@ -1805,17 +1805,32 @@ app.on('before-quit', (e) => {
   try { lockSudo(); } catch { /* noop */ }
   // Never leave SAI's processes SIGSTOPped behind us.
   try { loadGuard?.stop(); } catch { /* noop */ }
-  // Lazy MCP children run in their own process groups — stop them (SIGTERM goes out synchronously).
-  try { void getLazyMcpRegistry().releaseAll().catch(() => { /* noop */ }); } catch { /* noop */ }
+  // Lazy MCP children run in their own process groups — stop them. SIGTERM goes
+  // out synchronously; when a child is up, quit waits (capped, below) so the 3 s
+  // SIGKILL escalation can still reach a server that ignores SIGTERM.
+  let lazyRelease: Promise<void> | null = null;
+  try {
+    const lazyMcp = getLazyMcpRegistry();
+    const live = lazyMcp.hasLiveChildren();
+    const released = lazyMcp.releaseAll().catch(() => { /* noop */ });
+    if (live) lazyRelease = released;
+  } catch { /* noop */ }
   // Flush buffered chat-log deltas and the index.
   try { chatLogStore?.close(); } catch (err) { console.error('[chatlog] close failed:', err); }
-  // Synchronously release the remote bridge port before Electron exits.
-  if (remote && !_quitInProgress) {
+  // Release the remote bridge port and wait out lazy MCP teardown before
+  // Electron exits — one pass, each await capped so a hang never blocks exit.
+  if ((remote || lazyRelease) && !_quitInProgress) {
     _quitInProgress = true;
     e.preventDefault();
-    // Cap the await — never block Electron exit on a hung socket close.
-    const timer = setTimeout(() => app.exit(0), 2000);
-    void remote.stop().finally(() => { clearTimeout(timer); app.exit(0); });
+    const capped = (p: Promise<unknown>, ms: number) => {
+      let timer: NodeJS.Timeout | undefined;
+      return Promise.race([p.catch(() => {}), new Promise<void>((r) => { timer = setTimeout(r, ms); })])
+        .finally(() => clearTimeout(timer));
+    };
+    const waits: Promise<unknown>[] = [];
+    if (remote) waits.push(capped(remote.stop(), 2000));
+    if (lazyRelease) waits.push(capped(lazyRelease, 3500));
+    void Promise.all(waits).finally(() => app.exit(0));
   }
 });
 app.on('window-all-closed', () => {

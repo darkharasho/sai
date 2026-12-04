@@ -418,7 +418,7 @@ export interface SdkBackendDeps {
   lazyMcp?: SdkLazyMcp | null;
 }
 
-type SdkLazyMcp = Pick<LazyMcpRegistry, 'lazify' | 'releaseScope' | 'releaseAll'>;
+type SdkLazyMcp = Pick<LazyMcpRegistry, 'lazify' | 'releaseScope' | 'releaseProject' | 'releaseAll'>;
 
 /** Lazy-required so importing sdkBackend never loads electron (lazyMcp/index). */
 function defaultLazyMcp(): SdkLazyMcp | null {
@@ -2115,8 +2115,12 @@ export class SdkBackend implements ClaudeBackend {
       session.query.close();
       this.sessions.delete(scopeKey);
       this._retireTaskDetails(session);
-      this._releaseLazyScope(scopeKey);
     }
+    // Every scope of the workspace, including ones whose runtime already died
+    // (the drain dropped their session but the registry still holds proxies).
+    try {
+      this.lazyMcp?.releaseProject(projectPath).catch(() => { /* best effort */ });
+    } catch { /* never breaks suspend */ }
   }
 
   /** Every scope with a live query (one per sessions entry). */

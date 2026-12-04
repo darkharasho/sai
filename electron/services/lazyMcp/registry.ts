@@ -1,7 +1,14 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { ensureProbe, cacheKeyFor, readCache } from './cache';
 import { isLazyEligible } from './eligibility';
 import { LazyMcpProxy, type LazyState } from './proxy';
 import { devlog } from '../devlog';
+
+/** /home vs /var/home (symlinked home) must compare equal: realpath, else the resolved spelling. */
+function canonicalPath(p: string): string {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
 
 export type LazyStateCallback = (projectPath: string, scope: string, name: string, s: LazyState) => void;
 
@@ -98,6 +105,21 @@ export class LazyMcpRegistry {
 
   async releaseAll(): Promise<void> {
     await Promise.all([...this.scopes.keys()].map((k) => this.releaseScope(k)));
+  }
+
+  /** Release every scope of a workspace — including scopes whose SDK session is already gone. */
+  async releaseProject(projectPath: string): Promise<void> {
+    const target = canonicalPath(projectPath);
+    const keys = [...this.scopes].filter(([, s]) => canonicalPath(s.projectPath) === target).map(([k]) => k);
+    await Promise.all(keys.map((k) => this.releaseScope(k)));
+  }
+
+  /** True while any proxy has a child starting or running (quit waits only then). */
+  hasLiveChildren(): boolean {
+    for (const s of this.scopes.values()) {
+      for (const p of s.proxies.values()) if (p.state !== 'sleeping') return true;
+    }
+    return false;
   }
 
   lazyStates(projectPath: string, scope: string): Record<string, LazyState> {

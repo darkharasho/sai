@@ -3787,7 +3787,6 @@ describe('follow-up judge', () => {
       backend.destroy();
     });
   });
-
 });
 
 describe('lazy MCP wiring', () => {
@@ -3795,6 +3794,7 @@ describe('lazy MCP wiring', () => {
     return {
       lazify: vi.fn(lazifyImpl ?? ((_ctx: any, servers: Record<string, unknown>) => servers)),
       releaseScope: vi.fn().mockResolvedValue(undefined),
+      releaseProject: vi.fn().mockResolvedValue(undefined),
       releaseAll: vi.fn().mockResolvedValue(undefined),
     };
   }
@@ -3863,14 +3863,26 @@ describe('lazy MCP wiring', () => {
     backend.destroy();
   });
 
-  it('releases every scope of a suspended workspace', () => {
+  it('releases the whole project on suspendWorkspace', () => {
     const lazyMcp = makeFakeLazy();
     const { backend } = setup(lazyMcp);
     backend.getLiveQuery('/p', 's1', { create: true });
-    backend.getLiveQuery('/p', 's2', { create: true });
     backend.getLiveQuery('/q', 's1', { create: true });
     backend.suspendWorkspace('/p');
-    expect(lazyMcp.releaseScope.mock.calls.map((c) => c[0]).sort()).toEqual(['/p s1', '/p s2']);
+    expect(lazyMcp.releaseProject).toHaveBeenCalledTimes(1);
+    expect(lazyMcp.releaseProject).toHaveBeenCalledWith('/p');
+    expect(lazyMcp.releaseScope).not.toHaveBeenCalled();
+    backend.destroy();
+  });
+
+  it('suspendWorkspace releases a scope whose runtime already died', () => {
+    const lazyMcp = makeFakeLazy();
+    const { backend } = setup(lazyMcp);
+    backend.getLiveQuery('/p', 's1', { create: true });
+    // Drain death: the session is dropped from the map, the registry still holds its proxies.
+    (backend as any).sessions.delete('/p s1');
+    backend.suspendWorkspace('/p');
+    expect(lazyMcp.releaseProject).toHaveBeenCalledWith('/p');
     backend.destroy();
   });
 

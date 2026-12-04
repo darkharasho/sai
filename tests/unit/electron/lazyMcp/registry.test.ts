@@ -135,6 +135,37 @@ describe('LazyMcpRegistry', () => {
     expect(spawns()).toBe(2);
   });
 
+  it('releaseProject stops every scope of the project, matching symlinked spellings', async () => {
+    const { dir, registry, entry, seed, ctx } = setup();
+    const e = entry(); seed(e);
+    const real = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-proj-'));
+    tmpDirs.push(real);
+    const link = path.join(dir, 'proj-link');
+    fs.symlinkSync(real, link);
+    const a: any = registry.lazify(ctx('k1', { projectPath: real }), { a: e });
+    const b: any = registry.lazify(ctx('k2', { projectPath: link }), { a: e });
+    const other: any = registry.lazify(ctx('k3', { projectPath: '/elsewhere' }), { a: e });
+    await callThrough(a.a);
+    await callThrough(b.a);
+    await callThrough(other.a);
+    await registry.releaseProject(real);
+    expect(registry.lazyStates(real, 'k1')).toEqual({});
+    expect(registry.lazyStates(link, 'k2')).toEqual({});
+    expect(registry.lazyStates('/elsewhere', 'k3')).toEqual({ a: 'running' });
+  });
+
+  it('hasLiveChildren is false when nothing runs and true while a child is up', async () => {
+    const { registry, entry, seed, ctx } = setup();
+    const e = entry(); seed(e);
+    expect(registry.hasLiveChildren()).toBe(false);
+    const o: any = registry.lazify(ctx(), { a: e });
+    expect(registry.hasLiveChildren()).toBe(false); // asleep
+    await callThrough(o.a);
+    expect(registry.hasLiveChildren()).toBe(true);
+    await registry.releaseAll();
+    expect(registry.hasLiveChildren()).toBe(false);
+  });
+
   it('restart returns false for non-lazy servers and true otherwise', async () => {
     const { registry, entry, seed, ctx } = setup();
     const e = entry(); seed(e);
