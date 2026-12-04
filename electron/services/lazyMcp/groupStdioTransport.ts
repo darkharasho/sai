@@ -5,6 +5,24 @@ import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 
 const KILL_GRACE_MS = 3000;
 const CLOSE_WAIT_MS = 3500;
+/** After SIGKILL, how long close() keeps waiting for the group to be reaped. */
+const KILL_SETTLE_MS = 500;
+const GROUP_POLL_MS = 50;
+
+/** True while any process is left in the group (signal 0 probes without signalling). */
+function groupAlive(pgid: number): boolean {
+  try { process.kill(-pgid, 0); return true; } catch { return false; /* ESRCH: gone; EPERM: not ours to wait on */ }
+}
+
+/** Poll until the group is empty or the deadline passes; true when it emptied. */
+async function waitGroupGone(pgid: number, deadline: number): Promise<boolean> {
+  for (;;) {
+    if (!groupAlive(pgid)) return true;
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    await new Promise<void>((r) => { const t = setTimeout(r, Math.min(GROUP_POLL_MS, left)); t.unref(); });
+  }
+}
 
 export interface GroupStdioOptions {
   command: string;
@@ -84,27 +102,50 @@ export class GroupStdioTransport implements Transport {
     });
   }
 
+  /**
+   * Stop the server and everything in its process group. Resolves only once the
+   * whole group is gone (POSIX): SIGTERM, wait up to the grace period for the
+   * group to empty, then SIGKILL and wait briefly more. Never throws.
+   */
   async close(): Promise<void> {
     const c = this.child;
     if (!c) return;
     this.child = null;
     this.readBuffer.clear();
-    try { c.stdin?.end(); } catch { /* already closed */ }
-    const exited = this.exited ?? Promise.resolve();
-    const hasExited = c.exitCode !== null || c.signalCode !== null;
-    if (!hasExited) this.killGroup(c, 'SIGTERM');
-    const escalate = setTimeout(() => this.killGroup(c, 'SIGKILL'), KILL_GRACE_MS);
-    escalate.unref();
-    let waitTimer: NodeJS.Timeout | undefined;
-    await Promise.race([
-      exited,
-      new Promise<void>((r) => { waitTimer = setTimeout(r, CLOSE_WAIT_MS); waitTimer.unref(); }),
-    ]);
-    clearTimeout(waitTimer);
-    // The leader may be gone while grandchildren linger; TERM the group again and
-    // leave the (unref'd) escalation timer armed to SIGKILL any stragglers.
-    if (process.platform !== 'win32') this.killGroup(c, 'SIGTERM');
-    this.fireClose();
+    try {
+      try { c.stdin?.end(); } catch { /* already closed */ }
+      const exited = this.exited ?? Promise.resolve();
+      const hasExited = c.exitCode !== null || c.signalCode !== null;
+      if (!hasExited) this.killGroup(c, 'SIGTERM');
+      if (process.platform === 'win32' || !c.pid) {
+        // taskkill /T /F already took the tree down; just wait for the leader.
+        const escalate = setTimeout(() => this.killGroup(c, 'SIGKILL'), KILL_GRACE_MS);
+        escalate.unref();
+        let waitTimer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          exited,
+          new Promise<void>((r) => { waitTimer = setTimeout(r, CLOSE_WAIT_MS); waitTimer.unref(); }),
+        ]);
+        clearTimeout(waitTimer);
+        return;
+      }
+      const pgid = c.pid;
+      const graceEnd = Date.now() + KILL_GRACE_MS;
+      let graceTimer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        exited,
+        new Promise<void>((r) => { graceTimer = setTimeout(r, KILL_GRACE_MS); graceTimer.unref(); }),
+      ]);
+      clearTimeout(graceTimer);
+      // The leader may be gone while grandchildren linger: TERM the group again
+      // and wait out the rest of the grace for it to empty.
+      this.killGroup(c, 'SIGTERM');
+      if (await waitGroupGone(pgid, graceEnd)) return;
+      this.killGroup(c, 'SIGKILL');
+      await waitGroupGone(pgid, Date.now() + KILL_SETTLE_MS);
+    } catch { /* never throws */ } finally {
+      this.fireClose();
+    }
   }
 
   private killGroup(c: ChildProcess, sig: NodeJS.Signals): void {

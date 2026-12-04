@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Fake stdio MCP server for tests. Newline-delimited JSON-RPC, no dependencies.
 // Env: FAKE_TOOLS, FAKE_INSTRUCTIONS, FAKE_START_DELAY_MS, FAKE_GRANDCHILD_PIDFILE,
+//      FAKE_GRANDCHILD_IGNORE_TERM=1 (the grandchild ignores SIGTERM),
 //      FAKE_SPAWN_LOG, FAKE_ASK_ROOTS, FAKE_RESOURCES (advertise resources, implement
 //      resources/list but NOT resources/templates/list), FAKE_PAGE_SIZE (paginate tools/list), FAKE_TOOLS_LIST_ERROR (tools/list fails with -32603)
 import { spawn } from 'node:child_process';
@@ -13,7 +14,13 @@ const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
 
 if (env.FAKE_SPAWN_LOG) fs.appendFileSync(env.FAKE_SPAWN_LOG, `start ${process.pid}\n`);
-if (env.FAKE_GRANDCHILD_PIDFILE) {
+if (env.FAKE_GRANDCHILD_PIDFILE && env.FAKE_GRANDCHILD_IGNORE_TERM === '1') {
+  // Grandchild that ignores SIGTERM; it writes its own pid once the handler is
+  // installed, so the pidfile appearing means TERM can no longer stop it.
+  const script = `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(env.FAKE_GRANDCHILD_PIDFILE)}, String(process.pid)); setInterval(() => {}, 1e6);`;
+  const gc = spawn(process.execPath, ['-e', script], { stdio: 'ignore' });
+  gc.unref();
+} else if (env.FAKE_GRANDCHILD_PIDFILE) {
   const gc = spawn('sleep', ['600'], { stdio: 'ignore' });
   gc.unref();
   fs.writeFileSync(env.FAKE_GRANDCHILD_PIDFILE, String(gc.pid));

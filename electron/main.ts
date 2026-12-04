@@ -1829,7 +1829,7 @@ app.on('before-quit', (e) => {
     };
     const waits: Promise<unknown>[] = [];
     if (remote) waits.push(capped(remote.stop(), 2000));
-    if (lazyRelease) waits.push(capped(lazyRelease, 3500));
+    if (lazyRelease) waits.push(capped(lazyRelease, 4000)); // 3 s grace + 0.5 s SIGKILL settle + slack
     void Promise.all(waits).finally(() => app.exit(0));
   }
 });
