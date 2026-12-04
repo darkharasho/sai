@@ -106,4 +106,52 @@ describe('collectPluginSdkConfigs', () => {
     const { plugins } = collectPluginSdkConfigs(dup, {}, {}, HOME, read);
     expect(plugins).toHaveLength(1);
   });
+
+  describe('lazy takeover', () => {
+    const inst = { plugins: { 'p@m': [{ installPath: '/plugins/p' }] } };
+    const mk = (servers: Record<string, any>) => (path: string) => (path === '/plugins/p' ? servers : {});
+    const lazy = { alwaysRunning: new Set<string>() };
+
+    it('takes over a plugin with a stdio server', () => {
+      const { plugins, servers } = collectPluginSdkConfigs(inst, {}, {}, HOME, mk({ chrome: { command: 'npx', args: ['x'] } }), lazy);
+      expect((plugins[0] as any).skipMcpDiscovery).toBe(true);
+      expect((servers['plugin:p:chrome'] as any).command).toBe('npx');
+    });
+
+    it('keeps remote servers of a taken-over plugin', () => {
+      const { servers } = collectPluginSdkConfigs(inst, {}, {}, HOME,
+        mk({ chrome: { command: 'npx' }, api: { type: 'http', url: 'u' } }), lazy);
+      expect(servers['plugin:p:chrome']).toBeDefined();
+      expect(servers['plugin:p:api']).toEqual({ type: 'http', url: 'u' });
+    });
+
+    it('no takeover when all stdio servers are always-running', () => {
+      const { plugins, servers } = collectPluginSdkConfigs(inst, {}, {}, HOME,
+        mk({ chrome: { command: 'npx' } }), { alwaysRunning: new Set(['plugin:p:chrome']) });
+      expect(plugins).toEqual([{ type: 'local', path: '/plugins/p' }]);
+      expect(servers).toEqual({});
+    });
+
+    it('no takeover without the lazy option', () => {
+      const { plugins, servers } = collectPluginSdkConfigs(inst, {}, {}, HOME, mk({ chrome: { command: 'npx' } }));
+      expect(plugins).toEqual([{ type: 'local', path: '/plugins/p' }]);
+      expect(servers).toEqual({});
+    });
+
+    it('expands CLAUDE_PLUGIN_ROOT', () => {
+      const { servers } = collectPluginSdkConfigs(inst, {}, {}, HOME,
+        mk({ s: { command: '${CLAUDE_PLUGIN_ROOT}/bin', args: ['${CLAUDE_PLUGIN_ROOT}/srv.js'], env: { D: '${CLAUDE_PLUGIN_ROOT}/d' } } }), lazy);
+      const e = servers['plugin:p:s'] as any;
+      expect(e.command).toBe('/plugins/p/bin');
+      expect(e.args[0]).toBe('/plugins/p/srv.js');
+      expect(e.env).toEqual({ D: '/plugins/p/d', CLAUDE_PLUGIN_ROOT: '/plugins/p' });
+    });
+
+    it('expands CLAUDE_PLUGIN_ROOT on the partial-disable path too', () => {
+      const config: ClaudeJsonConfig = { projects: { [HOME]: { disabledMcpServers: ['plugin:p:x'] } } };
+      const { servers } = collectPluginSdkConfigs(inst, {}, config, HOME,
+        mk({ x: { command: 'x' }, s: { command: 'n', args: ['${CLAUDE_PLUGIN_ROOT}/a'] } }));
+      expect((servers['plugin:p:s'] as any).args[0]).toBe('/plugins/p/a');
+    });
+  });
 });

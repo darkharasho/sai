@@ -15,6 +15,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import type { SdkPluginConfig } from '@anthropic-ai/claude-agent-sdk';
+import { isLazyEligible } from '../lazyMcp/eligibility';
+
+/** Lazy-MCP options: names (incl. `plugin:<p>:<s>`) the user keeps always running. */
+export interface LazyOption { alwaysRunning: ReadonlySet<string> }
 
 interface McpConfigEntry {
   type?: string;
@@ -64,6 +68,24 @@ function normalizeServerEntry(entry: McpConfigEntry): Record<string, unknown> {
   return rest;
 }
 
+/**
+ * Plugin servers normally get ${CLAUDE_PLUGIN_ROOT} expanded by the CLI; once SAI
+ * owns them it must do the same. Stdio entries only; remote entries pass through.
+ */
+function expandPluginRoot(entry: Record<string, unknown>, installPath: string): Record<string, unknown> {
+  if (typeof entry.command !== 'string') return entry;
+  const sub = (v: string) => v.split('${CLAUDE_PLUGIN_ROOT}').join(installPath);
+  const out: Record<string, unknown> = { ...entry, command: sub(entry.command) };
+  if (Array.isArray(entry.args)) out.args = entry.args.map((a) => (typeof a === 'string' ? sub(a) : a));
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries((entry.env ?? {}) as Record<string, unknown>)) {
+    env[k] = typeof v === 'string' ? sub(v) : (v as string);
+  }
+  env.CLAUDE_PLUGIN_ROOT = installPath;
+  out.env = env;
+  return out;
+}
+
 /** projects[] is keyed by real path (the CLI's), but older SAI wrote the raw $HOME key. */
 function disabledNames(config: ClaudeJsonConfig, disableScope: string): Set<string> {
   let real = disableScope;
@@ -107,6 +129,7 @@ export function collectPluginSdkConfigs(
   config: ClaudeJsonConfig,
   disableScope: string,
   readPluginMcpServers: (installPath: string) => Record<string, McpConfigEntry>,
+  lazy?: LazyOption,
 ): { plugins: SdkPluginConfig[]; servers: Record<string, unknown> } {
   const disabled = disabledNames(config, disableScope);
   const enabledPlugins = settings.enabledPlugins ?? {};
@@ -125,7 +148,12 @@ export function collectPluginSdkConfigs(
       const names = Object.keys(pluginServers);
       const disabledHere = names.filter((n) => disabled.has(`plugin:${pluginShort}:${n}`));
 
-      if (disabledHere.length === 0) {
+      const takeOver = !!lazy && names.some((n) => (
+        !disabled.has(`plugin:${pluginShort}:${n}`)
+        && isLazyEligible(`plugin:${pluginShort}:${n}`, normalizeServerEntry(pluginServers[n]), lazy.alwaysRunning)
+      ));
+
+      if (disabledHere.length === 0 && !takeOver) {
         plugins.push({ type: 'local', path: inst.installPath });
         continue;
       }
@@ -134,7 +162,7 @@ export function collectPluginSdkConfigs(
       plugins.push({ type: 'local', path: inst.installPath, skipMcpDiscovery: true });
       for (const name of names) {
         if (disabledHere.includes(name)) continue;
-        servers[`plugin:${pluginShort}:${name}`] = normalizeServerEntry(pluginServers[name]);
+        servers[`plugin:${pluginShort}:${name}`] = expandPluginRoot(normalizeServerEntry(pluginServers[name]), inst.installPath);
       }
     }
   }
@@ -163,7 +191,7 @@ export function readPluginMcpFile(installPath: string): Record<string, McpConfig
 }
 
 /** Read the user's MCP servers + installed plugins for an SDK session. */
-export function loadExternalMcpForSdk(homedir: string = os.homedir()): ExternalMcpForSdk {
+export function loadExternalMcpForSdk(homedir: string = os.homedir(), lazy?: LazyOption): ExternalMcpForSdk {
   const config = readJson<ClaudeJsonConfig>(path.join(homedir, '.claude.json'), {});
   const settings = readJson<PluginSettingsFile>(path.join(homedir, '.claude', 'settings.json'), {});
   const installed = readJson<InstalledPluginsFile>(
@@ -172,7 +200,7 @@ export function loadExternalMcpForSdk(homedir: string = os.homedir()): ExternalM
   );
 
   const servers = collectClaudeJsonServers(config, homedir);
-  const fromPlugins = collectPluginSdkConfigs(installed, settings, config, homedir, readPluginMcpFile);
+  const fromPlugins = collectPluginSdkConfigs(installed, settings, config, homedir, readPluginMcpFile, lazy);
   return {
     servers: { ...servers, ...fromPlugins.servers },
     plugins: fromPlugins.plugins,
