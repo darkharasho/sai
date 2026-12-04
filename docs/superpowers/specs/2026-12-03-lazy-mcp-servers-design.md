@@ -154,13 +154,13 @@ keys + sha256(env values)` (first 16 hex). Contents: `initialize` result
 (capabilities, serverInfo, instructions) and the list results. Never env.
 
 The in-process server's capabilities and `instructions` are fixed when it is
-constructed, so a cache miss is handled *before* the session is built:
-`lazifyMcpServers` is async and, on a miss, starts the real server, completes
-`initialize` + the list calls, writes the cache, then builds the proxy (child
-already running; it idles out as normal). If that takes longer than 30 s or
-fails, the original stdio entry is passed through unwrapped for this session —
-never worse than today. So the first session after installing or bumping a
-server pays the old cost once.
+constructed, and `_createSession` is synchronous, so a cache miss never blocks
+a session: the server is passed through as a plain stdio entry for that
+session (exactly today's behaviour), and SAI fills the cache in the background
+with a short probe (start the server, `initialize` + list calls, write the
+cache, stop it; 30 s timeout, at most one probe per cache key at a time). The
+next session gets the lazy proxy. So the first session after installing or
+bumping a server pays the old cost once, plus one brief probe.
 
 The cache key deliberately excludes cwd: tool lists rarely depend on it, and
 when one does, the first real start refreshes the list and sends
