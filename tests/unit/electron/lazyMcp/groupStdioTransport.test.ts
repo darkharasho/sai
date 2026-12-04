@@ -44,7 +44,8 @@ describe('GroupStdioTransport', () => {
     const grand = Number(fs.readFileSync(pidfile, 'utf8'));
     expect(alive(grand)).toBe(true);
     await t.close();
-    await new Promise((r) => setTimeout(r, 100));
+    const deadline = Date.now() + 5000;
+    while (alive(grand) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     expect(alive(grand)).toBe(false);
   });
 
@@ -52,11 +53,9 @@ describe('GroupStdioTransport', () => {
     const t = mk({ FAKE_TOOLS: 'echo,crash' });
     const client = new Client({ name: 't', version: '1' });
     await client.connect(t);
-    let closed = false;
     const prev = t.onclose;
-    t.onclose = () => { closed = true; prev?.(); };
+    const closed = new Promise<void>((r) => { t.onclose = () => { prev?.(); r(); }; });
     await client.callTool({ name: 'crash', arguments: {} }).catch(() => {});
-    await new Promise((r) => setTimeout(r, 200));
-    expect(closed).toBe(true);
+    await Promise.race([closed, new Promise((_, rej) => setTimeout(() => rej(new Error('onclose not fired')), 5000))]);
   });
 });

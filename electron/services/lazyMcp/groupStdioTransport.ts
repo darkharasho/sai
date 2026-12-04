@@ -52,7 +52,7 @@ export class GroupStdioTransport implements Transport {
       });
       c.once('error', (e) => { reject(e); this.onerror?.(e); this.fireClose(); });
       c.once('spawn', () => resolve());
-      c.once('exit', () => this.fireClose());
+      c.once('close', () => this.fireClose());
       c.stdin!.on('error', (e) => this.onerror?.(e));
       c.stdout!.on('data', (chunk: Buffer) => {
         this.readBuffer.append(chunk);
@@ -72,8 +72,13 @@ export class GroupStdioTransport implements Transport {
       const stdin = this.child?.stdin;
       if (!stdin || stdin.destroyed || !stdin.writable) { reject(new Error('Not connected')); return; }
       const line = serializeMessage(message);
-      if (stdin.write(line)) resolve();
-      else stdin.once('drain', resolve);
+      if (stdin.write(line)) { resolve(); return; }
+      const settle = (err?: Error) => {
+        stdin.off('drain', settle); stdin.off('error', settle); stdin.off('close', onClose);
+        if (err) reject(err); else resolve();
+      };
+      const onClose = () => settle(new Error('stdin closed'));
+      stdin.once('drain', settle); stdin.once('error', settle); stdin.once('close', onClose);
     });
   }
 
@@ -94,9 +99,9 @@ export class GroupStdioTransport implements Transport {
       new Promise<void>((r) => { waitTimer = setTimeout(r, CLOSE_WAIT_MS); waitTimer.unref(); }),
     ]);
     clearTimeout(waitTimer);
-    // The leader may be gone while grandchildren linger; sweep the group once more.
-    if (process.platform !== 'win32') this.killGroup(c, 'SIGKILL');
-    clearTimeout(escalate);
+    // The leader may be gone while grandchildren linger; TERM the group again and
+    // leave the (unref'd) escalation timer armed to SIGKILL any stragglers.
+    if (process.platform !== 'win32') this.killGroup(c, 'SIGTERM');
     this.fireClose();
   }
 
