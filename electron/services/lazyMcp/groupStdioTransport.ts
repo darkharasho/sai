@@ -21,6 +21,8 @@ export class GroupStdioTransport implements Transport {
   onclose?: () => void;
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
+  /** Set by Client after initialize with the negotiated protocol version. */
+  setProtocolVersion?: (version: string) => void;
 
   private child: ChildProcess | null = null;
   private readBuffer = new ReadBuffer();
