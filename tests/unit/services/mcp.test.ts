@@ -31,6 +31,9 @@ vi.mock('node:fs', () => ({
 vi.mock('../../../electron/services/claudeBackend/index', () => ({ getClaudeBackend: () => backend }));
 vi.mock('../../../electron/services/claude', () => ({ getMainWin: () => win.current }));
 vi.mock('../../../electron/services/mcpConfig', () => mcpConfig);
+vi.mock('../../../electron/services/lazyMcp', () => ({
+  getLazyMcpRegistry: () => ({ lazyStates: () => ({}), restart: async () => false, setOnState: () => {} }),
+}));
 
 import { ipcMain } from 'electron';
 import { registerMcpHandlers } from '../../../electron/services/mcp';

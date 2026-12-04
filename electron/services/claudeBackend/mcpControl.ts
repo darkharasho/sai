@@ -38,6 +38,8 @@ export interface McpControlDeps {
    *  `restart: false` keeps the scope's idle session alive (sign-in running);
    *  `projectOnly` flags just projectPath's sessions (project .mcp.json edit). */
   markMcpStale?: (projectPath: string, scope: string | undefined, opts: { restart: boolean; projectOnly: boolean }) => void;
+  /** Restart a lazy-wrapped server's proxy; false when `name` is not lazy. */
+  restartLazy?: (projectPath: string, scope: string, name: string) => Promise<boolean>;
   pollMs?: number;
   timeoutMs?: number;
   now?: () => number;
@@ -205,7 +207,14 @@ export function createMcpControl(deps: McpControlDeps) {
       return refresh(projectPath, scope, true);
     },
 
-    reconnect(projectPath: string, scope: string | undefined, name: string) {
+    async reconnect(projectPath: string, scope: string | undefined, name: string): Promise<McpActionResult> {
+      // In-process lazy servers: the CLI's reconnect is a no-op for them.
+      if (deps.restartLazy) {
+        let restarted = false;
+        try { restarted = await deps.restartLazy(projectPath, normalizeScope(scope), name); }
+        catch (e) { return { ok: false, error: errMsg(e) }; }
+        if (restarted) { await refresh(projectPath, scope, false); return { ok: true }; }
+      }
       return run(projectPath, scope, 'reconnectMcpServer', (q) => q.reconnectMcpServer!(name));
     },
 

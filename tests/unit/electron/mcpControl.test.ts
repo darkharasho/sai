@@ -27,7 +27,7 @@ describe('mcpControl', () => {
   beforeEach(() => { __resetMcpRuntimeStatusForTests(); vi.useFakeTimers(); now = 0; });
   afterEach(() => vi.useRealTimers());
 
-  const make = (q: McpControlQuery | null, extra: { markMcpStale?: (p: string, s: string | undefined, o: { restart: boolean; projectOnly: boolean }) => void } = {}) => {
+  const make = (q: McpControlQuery | null, extra: { markMcpStale?: (p: string, s: string | undefined, o: { restart: boolean; projectOnly: boolean }) => void; restartLazy?: (p: string, s: string, n: string) => Promise<boolean> } = {}) => {
     const push = vi.fn();
     const openExternal = vi.fn();
     const getQuery = vi.fn(() => q);
@@ -63,6 +63,22 @@ describe('mcpControl', () => {
     const { ctl, getQuery } = make(fakeQuery());
     ctl.peek('/p', 's1');
     expect(getQuery).toHaveBeenCalledWith('/p', 's1', false);
+  });
+
+  it('reconnect restarts a lazy server without the CLI', async () => {
+    const q = fakeQuery();
+    const restartLazy = vi.fn(async () => true);
+    const { ctl } = make(q, { restartLazy });
+    expect(await ctl.reconnect('/p', undefined, 'chrome')).toEqual({ ok: true });
+    expect(restartLazy).toHaveBeenCalledWith('/p', 'chat', 'chrome');
+    expect(q.reconnectMcpServer).not.toHaveBeenCalled();
+  });
+
+  it('reconnect falls through to the CLI when the server is not lazy', async () => {
+    const q = fakeQuery();
+    const { ctl } = make(q, { restartLazy: vi.fn(async () => false) });
+    expect(await ctl.reconnect('/p', 's1', 'cf')).toEqual({ ok: true });
+    expect(q.reconnectMcpServer).toHaveBeenCalledWith('cf');
   });
 
   it('reconnect(): calls SDK, then refreshes; errors are surfaced', async () => {

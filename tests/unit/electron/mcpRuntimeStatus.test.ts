@@ -5,6 +5,7 @@ import {
   replaceMcpRuntimeStatus,
   setMcpAuthState,
   getMcpRuntimeStatus,
+  setLazyStateSource,
   __resetMcpRuntimeStatusForTests,
 } from '@electron/services/claudeBackend/mcpRuntimeStatus';
 
@@ -93,5 +94,20 @@ describe('mcpRuntimeStatus (per scope)', () => {
     expect(servers.c.tools).toEqual([{ name: 't' }]);
     expect(auth.a).toEqual({ phase: 'waiting', authUrl: 'https://auth' });
     expect(auth.b).toBeUndefined();
+  });
+
+  it('lazy state survives replaceMcpRuntimeStatus', () => {
+    setLazyStateSource(() => ({ chrome: 'sleeping', ghost: 'running' }));
+    replaceMcpRuntimeStatus('/p', 's', [{ name: 'chrome', status: 'connected' }, { name: 'other', status: 'connected' }]);
+    const { servers } = getMcpRuntimeStatus('/p', 's');
+    expect(servers.chrome.lazy).toBe('sleeping');
+    expect('lazy' in servers.other).toBe(false);
+    expect(servers.ghost).toBeUndefined();
+  });
+
+  it('a throwing lazy source never breaks status', () => {
+    setLazyStateSource(() => { throw new Error('boom'); });
+    replaceMcpRuntimeStatus('/p', 's', [{ name: 'chrome', status: 'connected' }]);
+    expect(getMcpRuntimeStatus('/p', 's').servers.chrome).toEqual({ name: 'chrome', status: 'connected' });
   });
 });

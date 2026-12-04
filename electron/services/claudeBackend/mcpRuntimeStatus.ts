@@ -10,6 +10,9 @@ import type { McpAuthState, McpLiveServer, McpLiveStatus, McpRuntimePush } from 
 const KNOWN: ReadonlySet<string> = new Set(['connected', 'failed', 'needs-auth', 'pending', 'disabled']);
 const servers = new Map<string, Map<string, McpLiveServer>>();
 const auth = new Map<string, Map<string, McpAuthState>>();
+type LazyStateSource = (projectPath: string, scope: string) => Record<string, McpLazyState>;
+type McpLazyState = NonNullable<McpLiveServer['lazy']>;
+let lazyStateSource: LazyStateSource | null = null;
 let initFrameListener: ((projectPath: string, scope: string) => void) | null = null;
 
 export const normalizeScope = (scope?: string): string => scope ?? 'chat';
@@ -115,17 +118,34 @@ export function notifyMcpInitFrame(projectPath: string, scope?: string): void {
   try { initFrameListener?.(projectPath, normalizeScope(scope)); } catch { /* listener bugs never break the drain */ }
 }
 
+/** mcp.ts registers the lazy registry's state reader; stamped at read time so
+ *  every rebuild path of the server map keeps it. */
+export function setLazyStateSource(fn: LazyStateSource | null): void {
+  lazyStateSource = fn;
+}
+
 export function getMcpRuntimeStatus(projectPath: string, scope?: string): McpRuntimePush {
   const key = keyOf(projectPath, scope);
+  const norm = normalizeScope(scope);
+  const out: Record<string, McpLiveServer> = Object.fromEntries(servers.get(key) ?? []);
+  if (lazyStateSource) {
+    try {
+      const states = lazyStateSource(projectPath, norm);
+      for (const [name, lazy] of Object.entries(states)) {
+        if (out[name]) out[name] = { ...out[name], lazy };
+      }
+    } catch { /* a registry error never breaks status */ }
+  }
   return {
     projectPath,
-    scope: normalizeScope(scope),
-    servers: Object.fromEntries(servers.get(key) ?? []),
+    scope: norm,
+    servers: out,
     auth: Object.fromEntries(auth.get(key) ?? []),
   };
 }
 
 export function __resetMcpRuntimeStatusForTests(): void {
   servers.clear();
+  lazyStateSource = null;
   auth.clear();
 }

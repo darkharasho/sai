@@ -337,6 +337,8 @@ export interface McpLiveServer {
   serverInfo?: { name: string; version: string };
   tools?: Array<{ name: string; description?: string }>;
   config?: { type?: string; url?: string };
+  /** Lazy-wrapped stdio server state; absent for servers that are not lazy. */
+  lazy?: 'sleeping' | 'starting' | 'running';
 }
 
 export interface McpAuthState {

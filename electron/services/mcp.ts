@@ -2,9 +2,10 @@ import { ipcMain, shell } from 'electron';
 import * as os from 'node:os';
 import { listMcpServers, upsertMcpServer, removeMcpServer, setMcpServerDisabled } from './mcpConfig';
 import type { McpActionResult, McpServerConfig, McpSource } from '../../src/types';
-import { setMcpInitFrameListener } from './claudeBackend/mcpRuntimeStatus';
+import { setMcpInitFrameListener, setLazyStateSource, normalizeScope } from './claudeBackend/mcpRuntimeStatus';
 import { getClaudeBackend } from './claudeBackend/index';
 import { getMainWin } from './claude';
+import { getLazyMcpRegistry } from './lazyMcp';
 import { createMcpControl, type McpControlQuery } from './claudeBackend/mcpControl';
 
 const pathsFor = (projectPath?: string) => ({ home: os.homedir(), projectPath: projectPath || undefined });
@@ -24,6 +25,7 @@ function mcpControl() {
       (getClaudeBackend().getLiveQuery?.(projectPath, scope, { create }) as McpControlQuery | null | undefined) ?? null,
     openExternal: (url) => { if (/^https?:\/\//i.test(url)) void shell.openExternal(url); },
     push: pushToRenderer,
+    restartLazy: (projectPath, scope, name) => getLazyMcpRegistry().restart(projectPath, scope, name),
     markMcpStale: (projectPath, scope, opts) => getClaudeBackend().markMcpStale?.(projectPath, scope, opts),
   });
   return control;
@@ -50,6 +52,10 @@ export function registerMcpHandlers() {
   // FULL snapshot (available + capabilities), so a chat nudge that mounted
   // before the session did stops showing the "no session" state. It may also
   // carry `pending` servers the SDK never re-reports — watch those.
+  setLazyStateSource((projectPath, scope) => getLazyMcpRegistry().lazyStates(projectPath, scope));
+  getLazyMcpRegistry().setOnState((projectPath, scope) => {
+    try { pushToRenderer(mcpControl().peek(projectPath, normalizeScope(scope))); } catch { /* push is best-effort */ }
+  });
   setMcpInitFrameListener((projectPath, scope) => {
     const c = mcpControl();
     pushToRenderer(c.peek(projectPath, scope));
