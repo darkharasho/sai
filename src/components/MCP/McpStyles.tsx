@@ -37,6 +37,11 @@ export default function McpStyles() {
       @keyframes mcp-rot { to { transform: rotate(360deg); } }
       .mcp-btn { display: inline-flex; align-items: center; gap: 4px; }
       .mcp-btn.ghost { background: none; }
+      .mcp-switch-row { display: flex; align-items: center; gap: 8px; }
+      .mcp-switch { width: 36px; height: 20px; border-radius: 10px; border: 1px solid var(--border-hairline); background: var(--surface-1); cursor: pointer; position: relative; flex-shrink: 0; padding: 0; transition: background .15s, border-color .15s; }
+      .mcp-switch.on { background: var(--accent); border-color: var(--accent); }
+      .mcp-switch-thumb { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform .15s, background .15s; }
+      .mcp-switch.on .mcp-switch-thumb { transform: translateX(16px); background: #000; }
       .mcp-acts { display: flex; gap: 6px; flex-wrap: wrap; }
       .mcp-link { background: none; border: none; color: var(--accent); font-size: 11px; padding: 8px 0 0; cursor: pointer; }
       .mcp-detail { width: var(--sidebar-width); background: var(--surface-1); border-right: 1px solid var(--border-subtle); overflow-y: auto; flex-shrink: 0; }

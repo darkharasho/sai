@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, waitFor } from '@testing-library/react';
 import McpDetail from '../../../../src/components/MCP/McpDetail';
 import { buildMcpRows, needsAttention } from '../../../../src/components/MCP/mcpView';
 
-Object.defineProperty(window, 'sai', { value: { clipboardWrite: vi.fn(), openExternal: vi.fn() }, writable: true });
+Object.defineProperty(window, 'sai', { value: { clipboardWrite: vi.fn(), openExternal: vi.fn(), settingsGet: vi.fn().mockResolvedValue([]), settingsSet: vi.fn().mockResolvedValue(undefined) }, writable: true });
 
 const caps = { status: true, reconnect: true, toggle: true, authenticate: true, clearAuth: true, submitCallbackUrl: true };
 const handlers = () => ({
@@ -163,5 +163,49 @@ describe('McpDetail', () => {
     expect(text).not.toContain('t1');
     expect(text).not.toContain('pw');
     expect(text).not.toContain('frag');
+  });
+
+  describe('lazy servers', () => {
+    const sai = () => (window as any).sai;
+    const stdio = { name: 'ctx', transport: 'stdio', command: 'npx', enabled: true, source: 'user' };
+    const show = (row: any) => render(<McpDetail row={row} capabilities={caps} available busy={false} error={null} {...h} />);
+
+    it('sleeping row shows sleeping copy; starting shows Starting…', () => {
+      expect(show(rowOf(stdio, { name: 'ctx', status: 'connected', lazy: 'sleeping' })).getByText('Sleeping — starts on first use')).toBeTruthy();
+      expect(show(rowOf(stdio, { name: 'ctx', status: 'connected', lazy: 'starting' })).getByText('Starting…')).toBeTruthy();
+    });
+
+    it('stdio row: switch on when absent from setting; click writes name; no switch before load', async () => {
+      sai().settingsGet.mockResolvedValue(['other']);
+      const { queryByRole, findByRole } = show(rowOf(stdio, { name: 'ctx', status: 'connected', lazy: 'running' }));
+      expect(queryByRole('switch')).toBeNull();
+      const sw = await findByRole('switch');
+      expect(sw.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(sw);
+      expect(sai().settingsSet).toHaveBeenCalledWith('mcpAlwaysRunning', ['other', 'ctx']);
+      await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
+      fireEvent.click(sw);
+      expect(sai().settingsSet).toHaveBeenLastCalledWith('mcpAlwaysRunning', ['other']);
+    });
+
+    it('tolerates a non-array setting', async () => {
+      sai().settingsGet.mockResolvedValue('junk');
+      const { findByRole } = show(rowOf(stdio, { name: 'ctx', status: 'connected' }));
+      expect((await findByRole('switch')).getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('plugin row uses the plugin:<short>:<server> key', async () => {
+      sai().settingsGet.mockResolvedValue([]);
+      const row = rowOf({ name: 'plugin:pw:browser', transport: 'stdio', command: 'npx', enabled: true, source: 'plugin' }, { name: 'plugin:pw:browser', status: 'connected' });
+      const { findByRole } = show(row);
+      fireEvent.click(await findByRole('switch'));
+      expect(sai().settingsSet).toHaveBeenCalledWith('mcpAlwaysRunning', ['plugin:pw:browser']);
+    });
+
+    it('http row has no switch', async () => {
+      const { queryByRole } = show(rowOf({ name: 'gh', transport: 'streamable-http', url: 'https://gh', enabled: true, source: 'user' }, { name: 'gh', status: 'connected' }));
+      await Promise.resolve();
+      expect(queryByRole('switch')).toBeNull();
+    });
   });
 });

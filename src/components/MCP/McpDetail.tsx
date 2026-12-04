@@ -1,5 +1,5 @@
 import { ArrowLeft, RotateCcw, Trash2, Pencil, LogOut, Power } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { McpCapabilities } from '../../types';
 import { MCP_SOURCE_ICON, MCP_TERMINAL_HINT, type McpRow } from './mcpView';
 import McpAuthCard, { isHttpUrl } from './McpAuthCard';
@@ -42,7 +42,10 @@ function pillText(row: McpRow): string {
   if (!row.enabled) return 'Disabled';
   if (row.auth?.phase === 'waiting' && (!row.auth.authUrl || isHttpUrl(row.auth.authUrl))) return 'Waiting for browser sign-in…';
   switch (row.live?.status) {
-    case 'connected': return row.live.serverInfo ? `Connected · ${row.live.serverInfo.name} v${row.live.serverInfo.version}` : 'Connected';
+    case 'connected':
+      if (row.live.lazy === 'sleeping') return 'Sleeping — starts on first use';
+      if (row.live.lazy === 'starting') return 'Starting…';
+      return row.live.serverInfo ? `Connected · ${row.live.serverInfo.name} v${row.live.serverInfo.version}` : 'Connected';
     case 'pending': return 'Connecting…';
     case 'needs-auth': return 'Needs sign-in';
     case 'failed': return `Failed — ${row.live.error || 'unknown error'}`;
@@ -51,9 +54,31 @@ function pillText(row: McpRow): string {
   }
 }
 
+/** The key the backend lazifies: user servers by name, plugin servers as
+ *  `plugin:<pluginShort>:<server>` (the CLI's key). */
+function lazyKeyOf(row: McpRow): string {
+  return row.source === 'plugin' && row.pluginShort ? `plugin:${row.pluginShort}:${row.displayName}` : row.name;
+}
+
 export default function McpDetail(props: McpDetailProps) {
   const { row, capabilities: caps, available, busy, error } = props;
   const [showAllTools, setShowAllTools] = useState(false);
+  const [alwaysRunning, setAlwaysRunning] = useState<string[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve(window.sai.settingsGet('mcpAlwaysRunning', []))
+      .then((v: unknown) => { if (!cancelled) setAlwaysRunning(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []); })
+      .catch(() => { if (!cancelled) setAlwaysRunning([]); });
+    return () => { cancelled = true; };
+  }, []);
+  const lazyKey = lazyKeyOf(row);
+  const lazyOn = alwaysRunning !== null && !alwaysRunning.includes(lazyKey);
+  const toggleLazy = () => {
+    if (alwaysRunning === null) return;
+    const next = lazyOn ? [...alwaysRunning, lazyKey] : alwaysRunning.filter((n) => n !== lazyKey);
+    setAlwaysRunning(next);
+    void window.sai.settingsSet('mcpAlwaysRunning', next);
+  };
   const Icon = MCP_SOURCE_ICON[row.source];
   const remote = row.transport !== 'stdio';
   const live = available && !busy;
@@ -119,6 +144,18 @@ export default function McpDetail(props: McpDetailProps) {
           onCancel={() => props.onCancelAuth(row)}
           onSubmitCallbackUrl={(u) => props.onSubmitCallbackUrl(row, u)}
         />
+      )}
+
+      {row.transport === 'stdio' && alwaysRunning !== null && (
+        <div className="mcp-sec">
+          <div className="mcp-switch-row">
+            <button className={`mcp-switch${lazyOn ? ' on' : ''}`} role="switch" aria-checked={lazyOn} aria-label="Start when needed" onClick={toggleLazy}>
+              <span className="mcp-switch-thumb" />
+            </button>
+            <span>Start when needed</span>
+          </div>
+          <div className="mcp-ds">Applies to new chats.</div>
+        </div>
       )}
 
       <div className="mcp-sec">

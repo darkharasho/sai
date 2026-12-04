@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, waitFor } from '@testing-library/react';
 
 const mockSai = {
+  settingsGet: vi.fn().mockResolvedValue([]),
+  settingsSet: vi.fn().mockResolvedValue(undefined),
   mcpList: vi.fn().mockResolvedValue([]),
   mcpRegistryList: vi.fn().mockResolvedValue([]),
   mcpAdd: vi.fn().mockResolvedValue({ success: true }),

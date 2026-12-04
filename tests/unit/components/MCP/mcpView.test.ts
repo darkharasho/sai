@@ -171,4 +171,13 @@ describe('mcpView', () => {
     expect(needsAttention(rows[0])).toBe(false);
     expect(groupMcpRows(rows)[0].id).toBe('user');
   });
+
+  it('lazy servers: sleeping subtitle, running unchanged', () => {
+    const cfg = [{ name: 'ctx', transport: 'stdio' as const, enabled: true, source: 'user' as const }];
+    const tools = Array.from({ length: 32 }, (_, n) => ({ name: `t${n}` }));
+    const sleeping = buildMcpRows(cfg, { ctx: { name: 'ctx', status: 'connected', lazy: 'sleeping', tools } }, {})[0];
+    expect(sleeping.subtitle).toBe('stdio · sleeping · 32 tools');
+    expect(sleeping.dot).toBe('ok');
+    expect(buildMcpRows(cfg, { ctx: { name: 'ctx', status: 'connected', lazy: 'running', tools } }, {})[0].subtitle).toBe('stdio · 32 tools');
+  });
 });

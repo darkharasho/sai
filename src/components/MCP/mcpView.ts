@@ -86,6 +86,7 @@ function finish(input: Omit<McpRow, 'subtitle' | 'dot' | 'fix'>): McpRow {
   if (auth?.phase === 'waiting') return { ...base, subtitle: 'Waiting for browser sign-in…', dot: 'pending' };
   switch (live?.status) {
     case 'connected':
+      if (live.lazy === 'sleeping') return { ...base, subtitle: tools !== undefined ? `${prefix} · sleeping · ${tools} tools` : `${prefix} · sleeping`, dot: 'ok' };
       return { ...base, subtitle: tools !== undefined ? `${prefix} · ${tools} tools` : prefix, dot: 'ok' };
     case 'pending':
       return { ...base, subtitle: `${prefix} · connecting…`, dot: 'pending' };
