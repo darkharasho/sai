@@ -2,7 +2,7 @@
 // Fake stdio MCP server for tests. Newline-delimited JSON-RPC, no dependencies.
 // Env: FAKE_TOOLS, FAKE_INSTRUCTIONS, FAKE_START_DELAY_MS, FAKE_GRANDCHILD_PIDFILE,
 //      FAKE_SPAWN_LOG, FAKE_ASK_ROOTS, FAKE_RESOURCES (advertise resources, implement
-//      resources/list but NOT resources/templates/list), FAKE_PAGE_SIZE (paginate tools/list)
+//      resources/list but NOT resources/templates/list), FAKE_PAGE_SIZE (paginate tools/list), FAKE_TOOLS_LIST_ERROR (tools/list fails with -32603)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
@@ -59,6 +59,7 @@ async function handle(msg) {
     case 'notifications/initialized': return;
     case 'ping': return reply(id, {});
     case 'tools/list': {
+      if (env.FAKE_TOOLS_LIST_ERROR) return fail(id, -32603, 'internal error');
       const all = tools.map((name) => ({
         name, description: `fake ${name}`,
         inputSchema: { type: 'object', properties: {}, additionalProperties: true },

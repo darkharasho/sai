@@ -106,4 +106,11 @@ describe('ensureProbe', () => {
     expect(list.tools.map((t: any) => t.name)).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(list.nextCursor).toBeUndefined();
   });
+
+  it('a list failing with a non-MethodNotFound error fails the probe and writes nothing', async () => {
+    const dir = mkdir();
+    const entry = fixtureEntry({ FAKE_TOOLS_LIST_ERROR: '1' });
+    expect(await ensureProbe(dir, entry, dir)).toBeNull();
+    expect(fs.existsSync(path.join(dir, `${cacheKeyFor(entry)}.json`))).toBe(false);
+  });
 });

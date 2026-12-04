@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { GroupStdioTransport } from './groupStdioTransport';
 import { devlog } from '../devlog';
@@ -91,7 +92,12 @@ export async function fetchServerSnapshot(client: Client): Promise<CachedServer>
   if (caps.resources) methods.push('resources/list', 'resources/templates/list');
   for (const method of methods) {
     // A server may advertise a capability yet not implement every list (MethodNotFound): skip just that one.
-    try { lists[method] = await fetchAllPages(client, method); } catch { /* omit */ }
+    try {
+      lists[method] = await fetchAllPages(client, method);
+    } catch (err) {
+      // Anything but MethodNotFound (crash, timeout, internal error) must fail the probe, not cache a partial server.
+      if (!(err instanceof McpError && err.code === ErrorCode.MethodNotFound)) throw err;
+    }
   }
   return { initialize, lists };
 }
