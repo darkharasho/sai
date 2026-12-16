@@ -1,10 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
+  contextUsageFromClaude,
   contextUsageFromCodex,
   codexRateLimitsToViews,
   claudeRateLimitsToViews,
   resolveEffectiveContextWindow,
 } from '../../../src/lib/composerTelemetry';
+
+describe('contextUsageFromClaude', () => {
+  // A turn of three calls: result.usage sums them all.
+  const turn = { input_tokens: 6, cache_read_input_tokens: 91_000, cache_creation_input_tokens: 1_900, output_tokens: 300 };
+  const lastCall = { input_tokens: 2, cache_read_input_tokens: 30_500, cache_creation_input_tokens: 700, output_tokens: 120 };
+
+  it('uses the last call\'s prompt, not the turn sum', () => {
+    expect(contextUsageFromClaude(lastCall, turn, 200_000)).toEqual({
+      used: 31_202,
+      total: 200_000,
+      inputTokens: 2,
+      cachedInputTokens: 30_500,
+      cacheCreationTokens: 700,
+      outputTokens: 120,
+    });
+  });
+
+  it('falls back to the turn sum, and to a 1M window when it overflows', () => {
+    expect(contextUsageFromClaude(null, turn, 200_000)).toMatchObject({ used: 93_206, total: 200_000 });
+    expect(contextUsageFromClaude(null, { input_tokens: 250_000 }, 200_000)).toMatchObject({ total: 1_000_000 });
+    expect(contextUsageFromClaude(lastCall, turn, undefined)).toMatchObject({ total: 1_000_000 });
+  });
+});
 
 describe('contextUsageFromCodex', () => {
   it('does not add cached input a second time and retains reasoning output', () => {

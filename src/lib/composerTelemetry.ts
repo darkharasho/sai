@@ -53,6 +53,33 @@ export function contextUsageFromCodex(usage: Record<string, unknown>, total?: nu
   };
 }
 
+/**
+ * Claude context meter. `turnUsage` (from the result frame) sums every API
+ * call in the turn, so a turn with N tool calls counts the conversation N
+ * times. `lastCallUsage` (the last top-level assistant frame's
+ * message.usage) is one call's prompt: what is actually in the window.
+ * The turn sum is only a fallback when no assistant frame carried usage.
+ */
+export function contextUsageFromClaude(
+  lastCallUsage: Record<string, unknown> | null | undefined,
+  turnUsage: Record<string, unknown>,
+  reportedWindow?: number,
+): ContextUsageView {
+  const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+  const usage = lastCallUsage ?? turnUsage;
+  const inputTokens = number(usage.input_tokens);
+  const cachedInputTokens = number(usage.cache_read_input_tokens);
+  const cacheCreationTokens = number(usage.cache_creation_input_tokens);
+  const outputTokens = number(usage.output_tokens);
+  const used = lastCallUsage
+    ? inputTokens + cachedInputTokens + cacheCreationTokens
+    : inputTokens + cachedInputTokens + cacheCreationTokens + outputTokens;
+  // The CLI can report 200K for 1M-context models; treat an overflow as 1M.
+  let total = typeof reportedWindow === 'number' && reportedWindow > 0 ? reportedWindow : 0;
+  if (!total || used > total) total = 1_000_000;
+  return { used, total, inputTokens, cachedInputTokens, cacheCreationTokens, outputTokens };
+}
+
 export function resolveEffectiveContextWindow(...candidates: Array<number | undefined>): number | undefined {
   const valid = candidates.filter((value): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value > 0);

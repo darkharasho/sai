@@ -197,6 +197,7 @@ import { normalizeCodexEffort } from '../../lib/codexEffort';
 import {
   claudeRateLimitsToViews,
   codexRateLimitsToViews,
+  contextUsageFromClaude,
   contextUsageFromCodex,
   resolveEffectiveContextWindow,
   type ContextUsageView,
@@ -821,6 +822,8 @@ export default function ChatPanel({ projectPath, overlayControl, permissionMode:
   // reports real numbers — never seed Claude-shaped defaults for Codex/Gemini,
   // and never let one provider's data leak into another provider's chat.
   const [contextUsage, setContextUsage] = useState<ContextUsageView | null>(null);
+  // Usage of the current turn's latest top-level API call (see contextUsageFromClaude).
+  const lastCallUsageRef = useRef<Record<string, unknown> | null>(null);
   const [sessionUsage, setSessionUsage] = useState<{ inputTokens: number; outputTokens: number } | null>(null);
   const [sessionCost, setSessionCost] = useState(0);
   const [autoCompactThreshold, setAutoCompactThreshold] = useState(0); // 0 = off
@@ -1060,6 +1063,12 @@ export default function ChatPanel({ projectPath, overlayControl, permissionMode:
       // also owns events stamped with its bound chat id.
       if (msg.scope && msg.scope !== claudeScope && msg.scope !== chatIdRef.current) return;
 
+      // Each top-level API call's usage is its prompt size: the context meter
+      // reads the last one at turn end (subagents have their own context).
+      if (msg.type === 'assistant' && msg.parent_tool_use_id == null && msg.message?.usage) {
+        lastCallUsageRef.current = msg.message.usage;
+      }
+
       if (msg.type === 'ready') {
         setReady(true);
         return;
@@ -1182,21 +1191,17 @@ export default function ChatPanel({ projectPath, overlayControl, permissionMode:
           // account-level rate limits — force past the service's cache.
           void window.sai.codexUsageFetch?.(true).then(applyCodexLimits).catch(() => {});
         } else if (aiProvider === 'claude' && msg.usage) {
+          // Turn totals feed the session counters; the meter uses the last call.
           const inputTokens = msg.usage.input_tokens || 0;
           const cachedInputTokens = msg.usage.cache_read_input_tokens || 0;
           const cacheCreationTokens = msg.usage.cache_creation_input_tokens || 0;
           const outputTokens = msg.usage.output_tokens || 0;
-          const used = inputTokens + cachedInputTokens + cacheCreationTokens + outputTokens;
-          // Use the CLI-reported context window, but fall back to known model sizes
-          // since the CLI may report incorrect values (e.g., 200K for 1M-context models)
           const modelUsage = msg.modelUsage || {};
           const modelKey = Object.keys(modelUsage)[0];
-          let total = modelKey ? modelUsage[modelKey].contextWindow || 0 : 0;
-          // If reported total seems wrong (used exceeds it), use a sensible default
-          if (!total || used > total) {
-            total = 1000000; // Default to 1M for extended context models
-          }
-          setContextUsage({ used, total, inputTokens, cachedInputTokens, cacheCreationTokens, outputTokens });
+          const reportedWindow = modelKey ? modelUsage[modelKey].contextWindow : undefined;
+          const view = contextUsageFromClaude(lastCallUsageRef.current, msg.usage, reportedWindow);
+          lastCallUsageRef.current = null;
+          setContextUsage(view);
           setSessionUsage(prev => ({
             inputTokens: (prev?.inputTokens ?? 0) + inputTokens + cachedInputTokens + cacheCreationTokens,
             outputTokens: (prev?.outputTokens ?? 0) + outputTokens,
